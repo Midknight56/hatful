@@ -139,7 +139,7 @@ function causeCard(c, now) {
       el('button', { class: 'btn felt', type: 'button', text: 'Give', onclick: () => openGive(c) }),
       el('button', { class: 'btn line', type: 'button', text: 'Lock a match', 'aria-expanded': String(matchOpen), onclick: () => { matchOpen ? open.match.delete(c.id) : open.match.add(c.id); draw(); } }),
     ),
-    matchOpen ? el('div', { class: 'row' }, round.house.matchSizes.map((size) =>
+    matchOpen ? el('div', { class: 'row three' }, round.house.matchSizes.map((size) =>
       el('button', { class: 'btn small brass', type: 'button', text: `${size} pZEC`, onclick: (e) => lockMatch(c, size, e.currentTarget) }))) : null,
     slips.length ? el('ul', { class: 'slips', 'aria-label': 'The newest gift slips' }, slips) : null,
   );
@@ -176,8 +176,12 @@ function draw() {
   $('#causes').replaceChildren(...round.causes.map((c) => causeCard(c, now)));
 
   const nameOf = (id) => round.causes.find((c) => String(c.id) === String(id))?.name ?? `cause ${id}`;
+  // When the counters throw a count out, their own count is accepted in the same transaction.
+  const settled = new Set(round.events.filter((e) => e.name === 'CountRejected').map((e) => e.tx));
+  const say = (e) => (e.name === 'CountFinal' && settled.has(e.tx)
+    ? `The counters' own count for ${nameOf(e.args.causeId)} was used in its place.` : EVENT_TEXT[e.name](e.args, nameOf));
   const lines = round.events.filter((e) => EVENT_TEXT[e.name]).slice(0, 14).map((e) =>
-    el('li', {}, el('span', { text: EVENT_TEXT[e.name](e.args, nameOf) }), txLink(e.tx)));
+    el('li', {}, el('span', { text: say(e) }), txLink(e.tx)));
   $('#events').replaceChildren(...(lines.length ? lines : [el('li', { class: 'empty', text: 'Nothing yet.' })]));
 
   const address = (a) => (round.explorer ? el('a', { href: `${round.explorer}/address/${a}`, rel: 'noopener', target: '_blank', text: a }) : el('code', { text: a }));
@@ -190,7 +194,8 @@ function draw() {
       el('button', { class: 'linkish', type: 'button', text: 'copy the whole key', onclick: (e) => copy(c.key, e.currentTarget) }))]),
   ];
   $('#facts').replaceChildren(...facts.flatMap(([k, v]) => [el('dt', { text: k }), el('dd', {}, v)]));
-  notice(round.problem ? `The server has a problem: ${round.problem}` : '');
+  notice(round.testMode ? 'TEST MODE. The gifts on this page are invented by a test. They are not on any network.'
+    : round.problem ? `The server has a problem: ${round.problem}` : '');
 }
 
 function notice(text) {

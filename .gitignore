@@ -12,4 +12,6 @@ data/
 tmp/
 web/vendor/
 deployments/local.json
+deployments/test.json
+e2e/out/
 *.log

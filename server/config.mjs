@@ -10,6 +10,8 @@ export const root = (p = '') => path.join(here, '..', p);
 const NETWORKS = {
   // A test chain on this computer. Its keys are the public test keys every developer knows.
   local: { rpc: 'http://127.0.0.1:8545', chainId: 31337, challengeSeconds: 20, resolveSeconds: 600, bond: '0.001', explorer: null },
+  // The same, on another port, for the automated play-through.
+  test: { rpc: 'http://127.0.0.1:8546', chainId: 31337, challengeSeconds: 4, resolveSeconds: 600, bond: '0.001', explorer: null },
   // The BNB practice network. Coins there have no value.
   bscTestnet: {
     rpc: process.env.BSC_TESTNET_RPC || 'https://bsc-testnet-rpc.publicnode.com', chainId: 97,
@@ -38,7 +40,7 @@ function keysFromFile() {
 /** The signers of each job in a practice round. */
 export function roles(net, provider) {
   const wallet = (i) => {
-    if (net === 'local') return ethers.HDNodeWallet.fromPhrase(TEST_WORDS, '', `m/44'/60'/0'/0/${i}`).connect(provider);
+    if (net === 'local' || net === 'test') return ethers.HDNodeWallet.fromPhrase(TEST_WORDS, '', `m/44'/60'/0'/0/${i}`).connect(provider);
     return new ethers.Wallet(keysFromFile()[i], provider);
   };
   const managed = (i) => new ethers.NonceManager(wallet(i));

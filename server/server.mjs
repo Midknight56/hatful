@@ -4,10 +4,10 @@ import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import { ethers } from 'ethers';
-import { loadEnv, need } from './env.mjs';
+import { loadEnv } from './env.mjs';
 import { loadRound, networkOf, roles, root } from './config.mjs';
 import { Keeper } from './keeper.mjs';
-import { Zecd, readSecret } from '../count/zecd.mjs';
+import { fakeZcash, realZcash } from './zcash-source.mjs';
 import { fromZat, giftLeaf, merkleProof, toZat } from '../count/gifts.mjs';
 
 loadEnv();
@@ -22,17 +22,16 @@ const who = roles(net, provider);
 const hat = new ethers.Contract(chain.hatful, hatfulAbi, provider);
 const token = new ethers.Contract(chain.token, tokenAbi, provider);
 
-const counterUrl = process.env.ZCASH_COUNTER_RPC || 'http://127.0.0.1:' + zcash.counterPort;
-const counterPw = readSecret(need('ZCASH_COUNTER_PASSWORD'));
-const counter = Object.fromEntries(zcash.causes.map((c) => [c.wallet, new Zecd({ url: counterUrl, password: counterPw, wallet: c.wallet })]));
-const house = process.env.ZCASH_HOUSE_RPC ? new Zecd({ url: process.env.ZCASH_HOUSE_RPC, password: readSecret(need('ZCASH_HOUSE_PASSWORD')) }) : null;
+// HATFUL_TEST_ZCASH=1 swaps the Zcash network for an invented one. Automated tests use it. Nothing else may.
+const zc = process.env.HATFUL_TEST_ZCASH === '1' ? fakeZcash(zcash) : realZcash(zcash);
+const house = zc.house;
 const zOf = Object.fromEntries(zcash.causes.map((c) => [c.wallet, c]));
 
 const log = (...a) => console.log(new Date().toISOString().slice(11, 19), ...a);
 const keeper = new Keeper({
   hat, poster: who.poster, counters: who.counters, causes: chain.causes,
-  readPayments: (wallet) => counter[wallet].payments(),
-  readTip: () => counter[zcash.causes[0].wallet].height(),
+  readPayments: zc.readPayments,
+  readTip: zc.readTip,
   log,
 });
 
@@ -82,7 +81,7 @@ function roundView() {
   // The house keeps half of its practice coins for later visitors.
   const canGive = house !== null && houseBalance !== null && houseBalance > houseStart / 2;
   return {
-    network: net, chainId: cfg.chainId, explorer: cfg.explorer, hatful: chain.hatful, token: chain.token,
+    network: net, testMode: zc.test, chainId: cfg.chainId, explorer: cfg.explorer, hatful: chain.hatful, token: chain.token,
     zcash: { network: zcash.network, tip: keeper.state.tip },
     rules: keeper.fixed && { challengeSeconds: keeper.fixed.window, closeHeight: keeper.fixed.closeHeight, postDeadline: keeper.fixed.postDeadline, bond: ethers.formatEther(keeper.fixed.bond) },
     causes: keeper.state.causes.map(({ leaves, ...c }) => ({ ...c, address: zOf[c.wallet].address, key: zOf[c.wallet].key })),
@@ -177,4 +176,4 @@ const server = http.createServer(async (req, res) => {
 
 await pass();
 setInterval(pass, Number(process.env.PASS_SECONDS || 8) * 1000);
-server.listen(PORT, '127.0.0.1', () => log(`Hatful is on http://localhost:${PORT} (round on ${net}, ${chain.causes.length} causes)`));
+server.listen(PORT, '127.0.0.1', () => log(`Hatful is on http://localhost:${PORT} (round on ${net}, ${chain.causes.length} causes)${zc.test ? ' TEST MODE: Zcash is invented here' : ''}`));
