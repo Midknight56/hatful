@@ -1,0 +1,24 @@
+{
+  "name": "hatful",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Give in secret. Anyone can count the total. A locked match doubles it.",
+  "license": "MIT",
+  "scripts": {
+    "compile": "hardhat compile",
+    "test": "npm run test:contracts && npm run test:count",
+    "test:contracts": "hardhat test",
+    "test:count": "node --test count/test/",
+    "node": "hardhat node",
+    "demo": "node scripts/demo.mjs"
+  },
+  "devDependencies": {
+    "@nomicfoundation/hardhat-chai-matchers": "^2.1.2",
+    "@nomicfoundation/hardhat-ethers": "^3.1.4",
+    "@nomicfoundation/hardhat-network-helpers": "^1.1.2",
+    "@openzeppelin/contracts": "^5.6.1",
+    "chai": "^4.5.0",
+    "ethers": "^6.18.0",
+    "hardhat": "^2.30.0"
+  }
+}
