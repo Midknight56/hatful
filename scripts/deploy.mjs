@@ -5,6 +5,9 @@
 import fs from 'node:fs';
 import { ethers } from 'ethers';
 import { roles, networkOf, root } from '../server/config.mjs';
+import { loadEnv } from '../server/env.mjs';
+
+loadEnv();
 
 const net = process.argv[2] || 'local';
 const cfg = networkOf(net);
@@ -25,7 +28,12 @@ async function deploy(name, args) {
 }
 
 const balance = await provider.getBalance(r.organizer.address);
-if (balance === 0n) throw new Error(`the organizer ${r.organizer.address} has no coins for fees on ${net}`);
+const needs = ethers.parseEther(cfg.needsCoins ?? '0');
+if (balance === 0n || balance < needs) {
+  console.error(`Not enough coins for fees on ${net}.`);
+  console.error(`The organizer ${r.organizer.address} has ${ethers.formatEther(balance)} and needs ${cfg.needsCoins ?? 'some'}.`);
+  process.exit(1);
+}
 
 const token = await deploy('PracticeZec', []);
 const now = (await provider.getBlock('latest')).timestamp;
@@ -47,6 +55,17 @@ for (let i = 0; i < zcash.causes.length; i++) {
   const keyHash = ethers.sha256(ethers.toUtf8Bytes(z.key));
   await (await hat.addCause(NAMES[i], keyHash, r.payouts[i].address, ethers.ZeroAddress)).wait();
   causes.push({ id: i + 1, name: NAMES[i], wallet: z.wallet, payout: r.payouts[i].address });
+}
+
+// On a real network the sponsor and the poster pay their own fees, so the organizer shares its coins.
+if (net !== 'local' && net !== 'test') {
+  const left = await provider.getBalance(r.organizer.address);
+  for (const [who, share] of [[r.poster, 50n], [r.sponsor, 30n]]) {
+    if ((await provider.getBalance(who.address)) === 0n) {
+      await (await r.organizer.sendTransaction({ to: who.address, value: (left * share) / 100n })).wait();
+      console.log('sent fee coins to', who.address);
+    }
+  }
 }
 
 const out = { network: net, chainId: cfg.chainId, hatful: hat.target, token: token.target, fromBlock: block, deployedAt: new Date().toISOString(), causes };

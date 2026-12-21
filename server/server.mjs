@@ -81,7 +81,7 @@ function roundView() {
   // The house keeps half of its practice coins for later visitors.
   const canGive = house !== null && houseBalance !== null && houseBalance > houseStart / 2;
   return {
-    network: net, testMode: zc.test, chainId: cfg.chainId, explorer: cfg.explorer, hatful: chain.hatful, token: chain.token,
+    network: net, testMode: zc.test, localChain: net === 'local' || net === 'test', chainId: cfg.chainId, explorer: cfg.explorer, hatful: chain.hatful, token: chain.token,
     zcash: { network: zcash.network, tip: keeper.state.tip },
     rules: keeper.fixed && { challengeSeconds: keeper.fixed.window, closeHeight: keeper.fixed.closeHeight, postDeadline: keeper.fixed.postDeadline, bond: ethers.formatEther(keeper.fixed.bond) },
     causes: keeper.state.causes.map(({ leaves, ...c }) => ({ ...c, address: zOf[c.wallet].address, key: zOf[c.wallet].key })),

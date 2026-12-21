@@ -15,7 +15,9 @@ const NETWORKS = {
   // The BNB practice network. Coins there have no value.
   bscTestnet: {
     rpc: process.env.BSC_TESTNET_RPC || 'https://bsc-testnet-rpc.publicnode.com', chainId: 97,
-    challengeSeconds: 120, resolveSeconds: 3600, bond: '0.0001', explorer: 'https://testnet.bscscan.com',
+    challengeSeconds: 120, resolveSeconds: 3600, bond: '0.00001', explorer: 'https://testnet.bscscan.com',
+    // Fees for a whole practice round: about 0.0005 to put it on the chain, the rest for counts.
+    needsCoins: '0.0012',
   },
 };
 
