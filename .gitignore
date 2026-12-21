@@ -1,0 +1,15 @@
+node_modules/
+artifacts/
+cache/
+typechain-types/
+coverage/
+.env
+.env.*
+*.secret.json
+*.local.txt
+*.key
+data/
+tmp/
+web/vendor/
+deployments/local.json
+*.log
