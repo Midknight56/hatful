@@ -25,7 +25,7 @@ const short = (hex, n = 6) => (hex.length > 2 * n + 2 ? hex.slice(0, n + 2) + '�
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 
 let round = null;
-const open = { match: new Set(), checks: new Map() };
+const open = { match: new Set(), checks: new Map(), says: new Map(), busy: new Set() };
 
 async function ask(path, body) {
   const res = await fetch(path, body ? { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) } : undefined);
@@ -119,7 +119,10 @@ function causeCard(c, now) {
     ...c.seen.notInBlock.map((g) => slip(c, g, true)),
     ...c.seen.list.slice().reverse().slice(0, 4).map((g) => slip(c, g, false)),
   ];
-  const matchOpen = open.match.has(c.id);
+  const over = Boolean(round.rules) && round.chain.now > round.rules.postDeadline && !c.chain.waiting;
+  const matchOpen = open.match.has(c.id) && !over;
+  const sizeRow = (onPick) => el('div', { class: 'row three' }, round.house.matchSizes.map((size) =>
+    el('button', { class: 'btn small brass', type: 'button', text: `${size} pZEC`, disabled: open.busy.has(c.id), onclick: () => onPick(size) })));
   return el('article', { class: 'cause', id: `cause-${c.id}` },
     stamped ? el('div', { class: 'stamp', 'aria-label': 'Counted, not named' }, 'COUNTED,', el('br'), 'NOT NAMED') : null,
     el('h2', { text: c.name }),
@@ -134,28 +137,58 @@ function causeCard(c, now) {
       el('div', { class: 'bar', role: 'img', 'aria-label': `${pct} percent of the match is unlocked` }, el('i', { style: `width:${pct}%` })),
       el('div', { class: 'match-nums' }, el('span', {}, el('b', { text: zec(paid) }), ' paid to the cause'), el('span', {}, el('b', { text: zec(locked - paid) }), ' still locked')),
     ),
-    el('p', { class: 'state', text: stateLine(c, now) }),
+    el('p', { class: 'state', text: over ? 'The round is over for this cause.' : stateLine(c, now) }),
     el('div', { class: 'row two' },
-      el('button', { class: 'btn felt', type: 'button', text: 'Give', onclick: () => openGive(c) }),
-      el('button', { class: 'btn line', type: 'button', text: 'Lock a match', 'aria-expanded': String(matchOpen), onclick: () => { matchOpen ? open.match.delete(c.id) : open.match.add(c.id); draw(); } }),
+      el('button', { class: 'btn felt', type: 'button', text: 'Give', disabled: over, onclick: () => openGive(c) }),
+      el('button', { class: 'btn line', type: 'button', text: 'Lock a match', disabled: over, 'aria-expanded': String(matchOpen), onclick: () => { matchOpen ? open.match.delete(c.id) : open.match.add(c.id); draw(); } }),
     ),
-    matchOpen ? el('div', { class: 'row three' }, round.house.matchSizes.map((size) =>
-      el('button', { class: 'btn small brass', type: 'button', text: `${size} pZEC`, onclick: (e) => lockMatch(c, size, e.currentTarget) }))) : null,
+    over && locked > paid ? el('div', { class: 'row' },
+      el('button', { class: 'btn brass', type: 'button', text: 'Take back unused match', disabled: open.busy.has(c.id), onclick: () => takeBackMatch(c) })) : null,
+    matchOpen ? el('div', { class: 'matchways' },
+      el('p', { class: 'hint', text: 'From my own BNB Chain wallet:' }), sizeRow((size) => lockFromWallet(c, size)),
+      el('p', { class: 'hint', text: 'Or let the house sponsor lock it:' }), sizeRow((size) => lockMatch(c, size))) : null,
+    open.says.has(c.id) ? el('p', { class: 'result', role: 'status', text: open.says.get(c.id) }) : null,
     slips.length ? el('ul', { class: 'slips', 'aria-label': 'The newest gift slips' }, slips) : null,
   );
 }
 
-async function lockMatch(c, amount, button) {
-  button.disabled = true;
+// Runs one job for a cause card, shows its progress on the card, and never runs two at once.
+async function onCard(c, job) {
+  if (open.busy.has(c.id)) return;
+  open.busy.add(c.id);
+  const say = (text) => { open.says.set(c.id, text); draw(); };
   try {
-    await ask('/api/house-match', { cause: c.id, amount });
-    open.match.delete(c.id);
+    await job(say);
     await load();
   } catch (e) {
-    notice(e.message);
-    button.disabled = false;
+    say(e.reason || e.shortMessage || e.message || 'That did not work.');
   }
+  open.busy.delete(c.id);
+  draw();
 }
+
+const lockMatch = (c, amount) => onCard(c, async (say) => {
+  say('The house sponsor locks the match…');
+  await ask('/api/house-match', { cause: c.id, amount });
+  open.match.delete(c.id);
+  say(`The house sponsor locked ${amount} pZEC.`);
+});
+
+const lockFromWallet = (c, amount) => onCard(c, async (say) => {
+  say('Looking for your BNB Chain wallet…');
+  const { lockMatchFromWallet } = await import('./vendor/chain.js');
+  const zat = BigInt(Math.round(Number(amount) * 1e8));
+  const a = await lockMatchFromWallet({ chain: round.chain, hatful: round.hatful, token: round.token, causeId: c.id, zat, say });
+  open.match.delete(c.id);
+  say(`You locked ${amount} pZEC from your wallet. Transaction ${short(a.tx)}.`);
+});
+
+const takeBackMatch = (c) => onCard(c, async (say) => {
+  say('Looking for your BNB Chain wallet…');
+  const { takeBack } = await import('./vendor/chain.js');
+  const a = await takeBack({ chain: round.chain, hatful: round.hatful, causeId: c.id });
+  say(`You took back the match that no gift unlocked. Transaction ${short(a.tx)}.`);
+});
 
 const EVENT_TEXT = {
   CauseAdded: (a) => `The organizer added the cause "${a.name}".`,
@@ -190,6 +223,7 @@ function draw() {
     ['The match token (pZEC)', address(round.token)],
     ['Newest Zcash block counted', String(round.zcash.tip)],
     ['Time to challenge a count', round.rules ? `${round.rules.challengeSeconds} seconds` : ''],
+    ['The round takes counts until', round.rules ? new Date(round.rules.postDeadline * 1000).toLocaleString('en', { dateStyle: 'long', timeStyle: 'short' }) : ''],
     ...round.causes.map((c) => [`Counting key: ${c.name}`, el('span', {}, el('code', { text: short(c.key, 18) }), ' ',
       el('button', { class: 'linkish', type: 'button', text: 'copy the whole key', onclick: (e) => copy(c.key, e.currentTarget) }))]),
   ];

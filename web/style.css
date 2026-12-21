@@ -75,6 +75,7 @@ code { font-family: var(--num); font-size: 14px; word-break: break-all; }
 .row.two { display: grid; grid-template-columns: 1fr 1fr; }
 .row.three { display: grid; grid-template-columns: repeat(3, 1fr); }
 .row.three .btn { padding-left: 8px; padding-right: 8px; }
+.matchways { display: grid; gap: 8px; }
 .btn { font: 700 16px/1.2 var(--text); padding: 12px 18px; border-radius: 10px; border: 2px solid var(--ink); cursor: pointer; text-decoration: none; display: inline-flex; align-items: center; justify-content: center; text-align: center; min-height: 46px; color: var(--ink); background: #fff; }
 .btn.brass { background: var(--brass); }
 .btn.felt { background: var(--felt); color: #fff; border-color: var(--felt); }

@@ -9,13 +9,13 @@ export const root = (p = '') => path.join(here, '..', p);
 
 const NETWORKS = {
   // A test chain on this computer. Its keys are the public test keys every developer knows.
-  local: { rpc: 'http://127.0.0.1:8545', chainId: 31337, challengeSeconds: 20, resolveSeconds: 600, bond: '0.001', explorer: null },
+  local: { rpc: 'http://127.0.0.1:8545', chainId: 31337, challengeSeconds: 20, resolveSeconds: 600, bond: '0.001', explorer: null, label: 'Local test chain', coin: 'ETH' },
   // The same, on another port, for the automated play-through.
-  test: { rpc: 'http://127.0.0.1:8546', chainId: 31337, challengeSeconds: 4, resolveSeconds: 600, bond: '0.001', explorer: null },
+  test: { rpc: 'http://127.0.0.1:8546', chainId: 31337, challengeSeconds: 4, resolveSeconds: 600, bond: '0.001', explorer: null, label: 'Local test chain', coin: 'ETH' },
   // The BNB practice network. Coins there have no value.
   bscTestnet: {
     rpc: process.env.BSC_TESTNET_RPC || 'https://bsc-testnet-rpc.publicnode.com', chainId: 97,
-    challengeSeconds: 120, resolveSeconds: 3600, bond: '0.00001', explorer: 'https://testnet.bscscan.com',
+    challengeSeconds: 120, resolveSeconds: 3600, bond: '0.00001', explorer: 'https://testnet.bscscan.com', label: 'BNB Smart Chain Testnet', coin: 'tBNB',
     // Fees for a whole practice round: about 0.0005 to put it on the chain, the rest for counts.
     needsCoins: '0.0012',
   },

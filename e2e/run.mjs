@@ -129,7 +129,24 @@ try {
 
   const exe = findBrowser();
   browser = await chromium.launch({ headless: true, args: ['--mute-audio'], ...(exe ? { executablePath: exe } : { channel: 'chrome' }) });
-  const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+  const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+  // A stand in for the visitor's own BNB Chain wallet. It sends every request to the test chain,
+  // which signs for its own test account. It has no Zcash side, so NoirWallet is still "not here".
+  const walletAccount = ethers.HDNodeWallet.fromPhrase('test test test test test test test test test test test junk', '', "m/44'/60'/0'/0/10").address;
+  await context.addInitScript(([rpc, account]) => {
+    window.ethereum = {
+      request: async ({ method, params = [] }) => {
+        if (method === 'eth_requestAccounts' || method === 'eth_accounts') return [account];
+        if (method === 'wallet_switchEthereumChain' || method === 'wallet_addEthereumChain') return null;
+        if (method === 'eth_sendTransaction') params = [{ ...params[0], from: account }];
+        const r = await fetch(rpc, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: Date.now(), method, params }) });
+        const j = await r.json();
+        if (j.error) throw Object.assign(new Error(j.error.message), { code: j.error.code, data: j.error.data });
+        return j.result;
+      },
+    };
+  }, [cfg.rpc, walletAccount]);
+  const page = await context.newPage();
   const pageErrors = [];
   page.on('pageerror', (e) => pageErrors.push(e.message));
   // A refused request is logged by the browser. The 429 ("please wait") is one this play-through asks for.
@@ -150,7 +167,7 @@ try {
   });
   await check('a sponsor locks a match of 0.01 for the first cause', async () => {
     await card.getByRole('button', { name: 'Lock a match' }).click();
-    await card.getByRole('button', { name: '0.01 pZEC' }).click();
+    await card.locator('.matchways .row').nth(1).getByRole('button', { name: '0.01 pZEC' }).click(); // the house sponsor's row
     await until('the locked match on the card', async () => (await card.locator('.match-top').textContent()).includes('0.01 pZEC'));
   });
   await check('a visitor drops a gift of 0.001 and gets its payment number', async () => {
@@ -190,6 +207,14 @@ try {
     await sheet.getByRole('button', { name: 'Close' }).click();
   });
 
+  await check('a sponsor locks a match of 0.005 from their own BNB Chain wallet', async () => {
+    const two = page.locator('#cause-2');
+    await two.getByRole('button', { name: 'Lock a match' }).click();
+    await two.locator('.matchways .row').first().getByRole('button', { name: '0.005 pZEC' }).click();
+    await until('the locked match on the card', async () => (await two.locator('.match-top').textContent()).includes('0.005 pZEC'), 40);
+    sameText(await two.locator('.result').textContent(), 'You locked 0.005 pZEC from your wallet.');
+    await until('the history line', async () => (await page.locator('#events').textContent()).includes('A sponsor locked 0.005 pZEC of match for A well for a village.'));
+  });
   await check('paying with NoirWallet in a browser that has no NoirWallet says so in plain words', async () => {
     await page.locator('#cause-2').getByRole('button', { name: 'Give', exact: true }).click();
     await sheet.getByRole('button', { name: 'Pay with NoirWallet' }).click();
@@ -271,6 +296,22 @@ try {
       if (faults.length) throw new Error([...new Set(faults)].join('; '));
     });
   }
+
+  console.log('\nThe end of the round');
+  await check('when the round is over, giving stops and the sponsor takes back what no gift unlocked', async () => {
+    await provider.send('evm_increaseTime', [40 * 24 * 3600]);
+    await provider.send('evm_mine', []);
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.goto(BASE);
+    const two = page.locator('#cause-2');
+    await until('the round to be over on the page', async () => (await two.locator('.state').textContent()).includes('The round is over'), 30);
+    if (!(await two.getByRole('button', { name: 'Give', exact: true }).isDisabled())) throw new Error('Give is still open after the round');
+    await two.getByRole('button', { name: 'Take back unused match' }).click();
+    await until('the take back message', async () => (await two.locator('.result').textContent()).includes('You took back the match that no gift unlocked.'), 40);
+    await until('the history line', async () => (await page.locator('#events').textContent()).includes('A sponsor took back 0.005 pZEC that no gift unlocked for A well for a village.'));
+    await page.locator('#cause-3').getByRole('button', { name: 'Take back unused match' }).click();
+    await until('the plain refusal for a wallet that locked nothing', async () => (await page.locator('#cause-3 .result').textContent()).includes('This wallet locked no match for this cause.'), 30);
+  });
 } catch (e) {
   results.push({ name: 'the test world started', ok: false, why: e.message });
   console.log('  FAIL  could not run: ' + e.message);

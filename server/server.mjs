@@ -57,12 +57,14 @@ let busy = false;
 let lastError = null;
 let houseStart = null;
 let houseBalance = null;
+let chainNow = 0;
 async function pass() {
   if (busy) return;
   busy = true;
   try {
     await keeper.tick();
     await readEvents();
+    chainNow = (await provider.getBlock('latest')).timestamp;
     if (house) {
       houseBalance = Number(await house.balance());
       houseStart ??= houseBalance;
@@ -82,6 +84,8 @@ function roundView() {
   const canGive = house !== null && houseBalance !== null && houseBalance > houseStart / 2;
   return {
     network: net, testMode: zc.test, localChain: net === 'local' || net === 'test', chainId: cfg.chainId, explorer: cfg.explorer, hatful: chain.hatful, token: chain.token,
+    // What a visitor's own BNB Chain wallet needs to know about this chain.
+    chain: { chainId: cfg.chainId, name: cfg.label, rpc: process.env.HATFUL_PUBLIC_RPC || cfg.rpc, coin: cfg.coin, explorer: cfg.explorer, practice: true, now: chainNow },
     zcash: { network: zcash.network, tip: keeper.state.tip },
     rules: keeper.fixed && { challengeSeconds: keeper.fixed.window, closeHeight: keeper.fixed.closeHeight, postDeadline: keeper.fixed.postDeadline, bond: ethers.formatEther(keeper.fixed.bond) },
     causes: keeper.state.causes.map(({ leaves, ...c }) => ({ ...c, address: zOf[c.wallet].address, key: zOf[c.wallet].key })),
