@@ -53,13 +53,20 @@ try {
       if (!w) await new Promise((r) => setTimeout(r, 300));
     }
     if (!w) return console.log(`${step}: the wallet opened no window`);
+    // The wallet's window can close by itself at any moment, so waits here never touch the window.
+    const pause = (ms) => new Promise((r) => setTimeout(r, ms));
     w.setDefaultTimeout(8000);
     await w.waitForLoadState('domcontentloaded').catch(() => {});
-    await w.waitForTimeout(1500);
+    await pause(1500);
+    if (w.isClosed()) return console.log(`${step}: the wallet closed its window by itself`);
     const pw = w.locator('input[type=password]').first();
-    if (await pw.count()) { await pw.fill(password); await w.keyboard.press('Enter'); await w.waitForTimeout(4000); }
+    if (await pw.count().catch(() => 0)) {
+      await pw.fill(password).catch(() => {});
+      await w.keyboard.press('Enter').catch(() => {});
+      await pause(4000);
+    }
     if (w.isClosed()) return console.log(`${step}: the wallet took the password and closed its window`);
-    const says = (await w.evaluate(() => document.body.innerText.replace(/\n+/g, ' / '))).slice(0, 260);
+    const says = (await w.evaluate(() => document.body.innerText.replace(/\n+/g, ' / ')).catch(() => '(window closed)')).slice(0, 260);
     console.log(`${step}: the wallet says: ${says}`);
     const btn = w.getByRole('button', { name: /^(connect|approve|confirm|allow|send|sign)/i }).last();
     if (await btn.count()) await btn.click().catch(() => {});
