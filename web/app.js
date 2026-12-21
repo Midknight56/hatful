@@ -242,6 +242,25 @@ $('#give-house').addEventListener('click', async (e) => {
   button.disabled = !round.house.canGive;
 });
 
+$('#give-noir').addEventListener('click', async (e) => {
+  const button = e.currentTarget;
+  const out = $('#give-result');
+  button.disabled = true;
+  out.className = 'result';
+  out.textContent = 'Looking for NoirWallet…';
+  try {
+    const { payHidden } = await import('./vendor/wallet.js');
+    out.textContent = 'Your wallet asks you to approve the gift.';
+    const txid = await payHidden({ to: giving.address, amount: pickedSize(), note: 'hatful gift', network: round.zcash.network === 'main' ? 'mainnet' : 'testnet' });
+    out.textContent = `Sent from your wallet. Payment number ${txid}. It shows on the cause in a few seconds.`;
+    await load();
+  } catch (err) {
+    out.className = 'result bad';
+    out.textContent = err.message || 'The wallet did not send the gift.';
+  }
+  button.disabled = false;
+});
+
 $('#give-own').addEventListener('click', () => {
   $('#give-address').hidden = false;
   $('#give-addr-text').textContent = giving.address;

@@ -190,6 +190,13 @@ try {
     await sheet.getByRole('button', { name: 'Close' }).click();
   });
 
+  await check('paying with NoirWallet in a browser that has no NoirWallet says so in plain words', async () => {
+    await page.locator('#cause-2').getByRole('button', { name: 'Give', exact: true }).click();
+    await sheet.getByRole('button', { name: 'Pay with NoirWallet' }).click();
+    await until('the plain message', async () => (await sheet.locator('#give-result').textContent()).includes('NoirWallet is not in this browser.'), 15);
+    await sheet.getByRole('button', { name: 'Close' }).click();
+  });
+
   console.log('\nThe bad paths');
   await check('a gift size that is not on the list is refused', async () => {
     const a = await api('/api/house-gift', { cause: 1, size: '0.123' });
