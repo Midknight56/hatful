@@ -8,7 +8,7 @@
     "compile": "hardhat compile",
     "test": "npm run test:contracts && npm run test:count",
     "test:contracts": "hardhat test",
-    "test:count": "node --test count/test/",
+    "test:count": "node --test count/test/*.test.mjs",
     "node": "hardhat node",
     "demo": "node scripts/demo.mjs"
   },

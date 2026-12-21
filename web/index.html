@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Hatful: give in secret, count in public</title>
+  <meta name="description" content="Give in secret. Anyone can count the total. A locked match doubles it.">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="top">
+    <div class="wrap top-in">
+      <div class="mark" aria-label="Hatful">
+        <svg viewBox="0 0 64 44" width="52" height="36" aria-hidden="true"><path d="M6 30c0-14 10-24 26-24s26 10 26 24" fill="none" stroke="#C8962E" stroke-width="5"/><path d="M2 30h60" stroke="#C8962E" stroke-width="5" stroke-linecap="round"/><circle cx="32" cy="38" r="5" fill="#F4EFE3"/></svg>
+        <span>Hatful</span>
+      </div>
+      <p class="line">Give in secret. Anyone can count the total. A locked match doubles it.</p>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <section class="story" aria-label="Why this exists">
+      <p>In 2026 the Tor Project ran a giving round for internet freedom projects. <b>580 people</b> made 662 gifts, and sponsors added <b>$174,536</b> on top. To show a public count, the round had to take Zcash gifts in the open. Its fundraising director wrote that people asked to give in private, and that the round could not count such gifts in public.</p>
+      <p class="src">Sources: <a href="https://blog.torproject.org/funding-internet-freedom-together/" rel="noopener">Tor Project, results of the round</a> and <a href="https://forum.zcashcommunity.com/t/grant-proposal-using-zcash-in-an-internet-freedom-crowdfunding-campaign/55538" rel="noopener">the round's thread on the Zcash forum</a>.</p>
+    </section>
+
+    <section class="how" aria-label="How it works">
+      <ol>
+        <li><b>A sponsor locks a match</b> for one cause on BNB Chain. It is locked money, not a promise.</li>
+        <li><b>You give in secret.</b> You pay hidden ZEC. Your gift slip has no name.</li>
+        <li><b>Anyone can count.</b> A public key adds up the gifts. It cannot spend them.</li>
+        <li><b>Your gift unlocks the match.</b> The same amount again goes to the cause. The rest goes back to the sponsor.</li>
+      </ol>
+    </section>
+
+    <div id="notice" class="notice" hidden></div>
+    <section id="causes" class="causes" aria-label="The causes in this round"></section>
+
+    <section class="panel" id="check" aria-label="Check it yourself">
+      <h2>Check it yourself</h2>
+      <p>Nothing here asks you to trust this page. The match sits in a contract on BNB Chain. Each cause's counting key is public, so anyone can add up its gifts again.</p>
+      <dl id="facts" class="facts"></dl>
+      <h3>What still shows</h3>
+      <ul class="plain">
+        <li>The amount and the time of every gift. That is the price of a public count. So gifts come in a few fixed sizes.</li>
+        <li>The cause's total. It can never be hidden again once its key is public.</li>
+        <li>A cause can give to itself, and nobody can see that. The count proves that gifts arrived, not who sent them. So a sponsor should lock a match only for a cause it trusts.</li>
+      </ul>
+    </section>
+
+    <section class="panel" aria-label="What happened on BNB Chain">
+      <h2>What happened on BNB Chain</h2>
+      <ol id="events" class="events"></ol>
+    </section>
+  </main>
+
+  <footer class="foot">
+    <div class="wrap">Practice round. It runs on the Zcash and BNB practice networks, where coins have no value.</div>
+  </footer>
+
+  <dialog id="give" class="sheet" aria-labelledby="give-title">
+    <form method="dialog" class="sheet-in">
+      <h2 id="give-title">Give to <span id="give-name"></span></h2>
+      <p class="hint">Pick a size. Gifts come in fixed sizes, so no gift stands out.</p>
+      <div id="give-sizes" class="sizes" role="radiogroup" aria-label="Gift size"></div>
+      <div class="ways">
+        <button type="button" id="give-house" class="btn brass">Drop a practice gift</button>
+        <p class="hint">The house wallet pays a real hidden payment on the Zcash practice network for you.</p>
+        <button type="button" id="give-own" class="btn line">Pay from my own Zcash wallet</button>
+        <div id="give-address" class="address" hidden>
+          <p class="hint">Send the size you picked to this address, from any Zcash wallet set to the practice network.</p>
+          <code id="give-addr-text"></code>
+          <div class="row"><button type="button" id="give-copy" class="btn small line">Copy the address</button><a id="give-link" class="btn small line" href="#">Open my wallet</a></div>
+        </div>
+      </div>
+      <p id="give-result" class="result" role="status"></p>
+      <div class="row end"><button class="btn line" value="close">Close</button></div>
+    </form>
+  </dialog>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>

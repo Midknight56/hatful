@@ -2,10 +2,13 @@
 import fs from 'node:fs';
 import { Zecd, readSecret } from '../../count/zecd.mjs';
 import { countAt, fromZat } from '../../count/gifts.mjs';
+import { loadEnv, need } from '../../server/env.mjs';
+
+loadEnv();
 
 const round = JSON.parse(fs.readFileSync(new URL('../../deployments/zcash-practice.json', import.meta.url), 'utf8'));
-const counterPw = readSecret(process.env.ZCASH_COUNTER_PASSWORD || 'wsl:Ubuntu-24.04:/home/qnx/bnb-practice/zecd/counter/rpc.password');
-const housePw = readSecret(process.env.ZCASH_HOUSE_PASSWORD || 'wsl:Ubuntu-24.04:/home/qnx/bnb-practice/zecd/data/rpc.password');
+const counterPw = readSecret(need('ZCASH_COUNTER_PASSWORD'));
+const housePw = readSecret(need('ZCASH_HOUSE_PASSWORD'));
 const counterUrl = process.env.ZCASH_COUNTER_RPC || 'http://127.0.0.1:' + round.counterPort;
 const house = new Zecd({ url: process.env.ZCASH_HOUSE_RPC || 'http://127.0.0.1:18899', password: housePw });
 

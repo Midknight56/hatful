@@ -1,0 +1,55 @@
+// Puts a round on BNB Chain: the practice match token and the Hatful contract, with the causes
+// from deployments/zcash-practice.json. Usage:
+//   node scripts/deploy.mjs local        a local test chain (start it first: npx hardhat node)
+//   node scripts/deploy.mjs bscTestnet   the BNB practice network (needs practice BNB for fees)
+import fs from 'node:fs';
+import { ethers } from 'ethers';
+import { roles, networkOf, root } from '../server/config.mjs';
+
+const net = process.argv[2] || 'local';
+const cfg = networkOf(net);
+const provider = new ethers.JsonRpcProvider(cfg.rpc, cfg.chainId, { staticNetwork: true });
+const r = roles(net, provider);
+const zcash = JSON.parse(fs.readFileSync(root('deployments/zcash-practice.json'), 'utf8'));
+const artifact = (name, dir = '') => JSON.parse(fs.readFileSync(root(`artifacts/contracts/${dir}${name}.sol/${name}.json`), 'utf8'));
+
+const NAMES = ['Books for a school', 'A well for a village', 'Food for street cats'];
+const DAY = 24 * 3600;
+
+async function deploy(name, args) {
+  const a = artifact(name);
+  const c = await new ethers.ContractFactory(a.abi, a.bytecode, r.organizer).deploy(...args);
+  await c.waitForDeployment();
+  console.log(name, 'at', c.target);
+  return c;
+}
+
+const balance = await provider.getBalance(r.organizer.address);
+if (balance === 0n) throw new Error(`the organizer ${r.organizer.address} has no coins for fees on ${net}`);
+
+const token = await deploy('PracticeZec', []);
+const now = (await provider.getBlock('latest')).timestamp;
+const hat = await deploy('Hatful', [
+  token.target,
+  cfg.closeHeight ?? zcash.birthday + 400000, // last Zcash block of the round
+  now + (cfg.roundDays ?? 30) * DAY, // no new count after this time
+  cfg.challengeSeconds,
+  cfg.resolveSeconds,
+  ethers.parseEther(cfg.bond),
+  r.counters.map((c) => c.address),
+  2,
+]);
+const block = await provider.getBlockNumber();
+
+const causes = [];
+for (let i = 0; i < zcash.causes.length; i++) {
+  const z = zcash.causes[i];
+  const keyHash = ethers.sha256(ethers.toUtf8Bytes(z.key));
+  await (await hat.addCause(NAMES[i], keyHash, r.payouts[i].address, ethers.ZeroAddress)).wait();
+  causes.push({ id: i + 1, name: NAMES[i], wallet: z.wallet, payout: r.payouts[i].address });
+}
+
+const out = { network: net, chainId: cfg.chainId, hatful: hat.target, token: token.target, fromBlock: block, deployedAt: new Date().toISOString(), causes };
+fs.mkdirSync(root('deployments'), { recursive: true });
+fs.writeFileSync(root(`deployments/${net}.json`), JSON.stringify(out, null, 2) + '\n');
+console.log('wrote deployments/' + net + '.json with', causes.length, 'causes');
