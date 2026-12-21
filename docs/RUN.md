@@ -9,7 +9,7 @@
 ```bash
 npm install
 npm test        # contract, keeper and counting tests
-npm run e2e     # the play-through in a hidden browser (it invents its own Zcash network)
+npm run e2e     # the play through in a hidden browser (it invents its own Zcash network)
 ```
 
 ## A practice round on your own computer
@@ -17,7 +17,7 @@ npm run e2e     # the play-through in a hidden browser (it invents its own Zcash
    ```bash
    bash scripts/zcash/setup-practice-round.sh > deployments/zcash-practice.json
    ```
-   It makes three cause wallets and one look-only counter, and prints their public parts.
+   It makes three cause wallets and one look only counter, and prints their public parts.
 2. Write a file named `.env.local` in the repo folder. It is never put in git:
    ```
    ZCASH_COUNTER_RPC=http://127.0.0.1:18900
