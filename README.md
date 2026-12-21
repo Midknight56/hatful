@@ -25,7 +25,7 @@ Track: Shielded Labs x NoirWallet, Bringing ZEC to BNB Chain.
 
 **ZEC adoption.** A giver uses hidden ZEC the way it is meant to be used, and a fundraiser can still show a public total. That is the thing the round above could not do. The page pays through the Zcash Wallet Adapter for NoirWallet. Check it: [`web/src/wallet.js`](web/src/wallet.js), [`count/gifts.mjs`](count/gifts.mjs).
 
-**BNB Chain value.** BNB Chain does the one job that hidden ZEC cannot do: it holds money and pays it by a rule that everyone can read. Sponsors bring match money to BNB Chain, and each count is a BNB Chain transaction. The contract also checks a text signed by a Zcash wallet by itself, so a cause can move its payout with no BNB and no BNB wallet. Check it: [`contracts/lib/ZcashMessage.sol`](contracts/lib/ZcashMessage.sol).
+**BNB Chain value.** BNB Chain does the one job that hidden ZEC cannot do: it holds money and pays it by a rule that everyone can read. Sponsors bring match money to BNB Chain, and each count is a BNB Chain transaction. The contract also checks a text signed by a Zcash wallet by itself, so a cause can move its payout with no BNB and no BNB wallet. The real NoirWallet did this through the page. Check it: [`contracts/lib/ZcashMessage.sol`](contracts/lib/ZcashMessage.sol).
 
 **User experience.** A giver picks one of three sizes and approves once in the wallet. The gift shows on the page in about 30 seconds. Every screen is measured on six sizes from 360 x 740 to 1920 x 1080. Check it: [`web/`](web), [`e2e/run.mjs`](e2e/run.mjs).
 
@@ -47,6 +47,7 @@ npm run demo
 - The match contract with its rules: each cause has its own match, a count can be challenged, and sponsors get back what no gift unlocked.
 - Real hidden gifts on the Zcash practice network, from NoirWallet and from a house wallet, read by a counter that holds only public counting keys.
 - A giver can ask the contract if one gift is inside the accepted count.
+- A cause moves its payout by signing one line of text in its Zcash wallet. The real NoirWallet signed, and the contract accepted the signature by itself.
 - A cheater who posts a count that is too high loses the bond and unlocks nothing.
 
 ## What does not work yet
