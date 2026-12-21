@@ -71,6 +71,8 @@ export class Keeper {
           this.log(`cause ${cause.id}: ${what} (${receipt.hash})`);
           on = await this.hat.getCause(cause.id);
         } catch (e) {
+          // A send that failed has still moved the signer's own count of its transactions. Read it again from the chain.
+          this.poster.reset?.();
           this.log(`cause ${cause.id}: could not ${what}: ${e.shortMessage || e.message}`);
         }
       };
@@ -113,7 +115,7 @@ export class Keeper {
         },
         // What BNB Chain has accepted.
         chain: {
-          payout: on.payout, keyHash: on.keyHash, locked: on.locked.toString(), paid: on.paid.toString(), peakHeld: on.peakHeld.toString(),
+          payout: on.payout, zSigner: on.zSigner, keyHash: on.keyHash, locked: on.locked.toString(), paid: on.paid.toString(), peakHeld: on.peakHeld.toString(),
           lastHeight: Number(on.lastHeight), gifts: Number(on.gifts), giftsRoot: on.giftsRoot,
           waiting: waitingPost && {
             id: on.waitingPost.toString(), status: STATUS[Number(waitingPost.status)], height: Number(waitingPost.height),

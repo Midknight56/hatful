@@ -91,7 +91,7 @@ function roundView() {
   };
 }
 
-const lastUse = { gift: 0, match: 0 };
+const lastUse = { gift: 0, match: 0, payout: 0 };
 function slowDown(kind, seconds) {
   const now = Date.now();
   if (now - lastUse[kind] < seconds * 1000) throw Object.assign(new Error(`please wait ${seconds} seconds between two tries`), { status: 429 });
@@ -120,12 +120,45 @@ async function houseMatch({ cause, amount }) {
   const c = causeById(cause);
   slowDown('match', 5);
   const zat = toZat(amount);
-  await (await token.connect(who.sponsor).mint(who.sponsor.address, zat)).wait();
-  await (await token.connect(who.sponsor).approve(chain.hatful, zat)).wait();
-  const receipt = await (await hat.connect(who.sponsor).lockMatch(c.id, zat)).wait();
+  let receipt;
+  try {
+    await (await token.connect(who.sponsor).mint(who.sponsor.address, zat)).wait();
+    await (await token.connect(who.sponsor).approve(chain.hatful, zat)).wait();
+    receipt = await (await hat.connect(who.sponsor).lockMatch(c.id, zat)).wait();
+  } catch (e) {
+    who.sponsor.reset();
+    throw e;
+  }
   log(`house match ${amount} for cause ${c.id}: ${receipt.hash}`);
   pass();
   return { tx: receipt.hash };
+}
+
+// A cause moves its payout with a text signed in its Zcash wallet. The contract checks the
+// signature by itself. This server only carries the signed text to the chain and pays the fee,
+// so the cause needs no BNB and no BNB wallet.
+async function payoutText({ cause, to }) {
+  const c = causeById(cause);
+  if (!ethers.isAddress(to)) throw Object.assign(new Error('that is not a BNB Chain address'), { status: 400 });
+  return { text: await hat.payoutMessage(c.id, to) };
+}
+
+async function movePayout({ cause, to, signature }) {
+  const c = causeById(cause);
+  if (!ethers.isAddress(to)) throw Object.assign(new Error('that is not a BNB Chain address'), { status: 400 });
+  const sig = String(signature || '').startsWith('0x') ? signature : '0x' + signature;
+  if (!/^0x[0-9a-fA-F]{130}$/.test(sig)) throw Object.assign(new Error('that is not a wallet signature'), { status: 400 });
+  slowDown('payout', 3);
+  try {
+    const receipt = await (await hat.connect(who.poster).setPayoutWithZcashSignature(c.id, to, sig)).wait();
+    log(`cause ${c.id} moved its payout with a Zcash wallet signature: ${receipt.hash}`);
+    pass();
+    return { tx: receipt.hash, payout: ethers.getAddress(to) };
+  } catch (e) {
+    who.poster.reset(); // a refused send must not shift the numbering of the next one
+    const why = e.reason || e.revert?.args?.[0] || e.shortMessage || e.message;
+    throw Object.assign(new Error('BNB Chain refused it: ' + why), { status: 400 });
+  }
 }
 
 async function proofOf({ cause, txid, index }) {
@@ -164,6 +197,8 @@ const server = http.createServer(async (req, res) => {
     if (url.pathname === '/api/proof' && req.method === 'GET') return sendJson(res, 200, await proofOf(Object.fromEntries(url.searchParams)));
     if (url.pathname === '/api/house-gift' && req.method === 'POST') return sendJson(res, 200, await houseGift(await readBody(req)));
     if (url.pathname === '/api/house-match' && req.method === 'POST') return sendJson(res, 200, await houseMatch(await readBody(req)));
+    if (url.pathname === '/api/payout-text' && req.method === 'GET') return sendJson(res, 200, await payoutText(Object.fromEntries(url.searchParams)));
+    if (url.pathname === '/api/move-payout' && req.method === 'POST') return sendJson(res, 200, await movePayout(await readBody(req)));
     if (url.pathname.startsWith('/api/')) return sendJson(res, 404, { error: 'no such question' });
     const file = path.join(webRoot, path.normalize(url.pathname === '/' ? '/index.html' : url.pathname));
     if (!file.startsWith(webRoot) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) { res.writeHead(404); return res.end('not found'); }

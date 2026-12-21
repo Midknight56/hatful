@@ -225,6 +225,31 @@ try {
     if (c.paid !== 0n) throw new Error('the cheater unlocked ' + c.paid);
     if ((await hat.bondOwed(cheater.address)) !== 0n) throw new Error('the cheater kept the bond');
   });
+  await check('a cause moves its payout with a text signed the way a Zcash wallet signs, and BNB Chain checks it', async () => {
+    const key = new ethers.SigningKey('0x' + '11'.repeat(31) + '42');
+    const to = '0x00000000000000000000000000000000000000A1';
+    const { text } = (await api(`/api/payout-text?cause=2&to=${to}`)).body;
+    const pre = Buffer.from('Zcash Signed Message:\n');
+    const msg = Buffer.from(text, 'utf8');
+    const digest = ethers.sha256(ethers.sha256(Buffer.concat([Buffer.from([pre.length]), pre, Buffer.from([msg.length]), msg])));
+    const s = key.sign(digest);
+    const signature = ethers.concat([new Uint8Array([31 + s.yParity]), s.r, s.s]);
+    const forged = ethers.concat([new Uint8Array([31 + s.yParity]), s.s, s.r]);
+    const bad = await api('/api/move-payout', { cause: 2, to, signature: forged });
+    if (bad.status !== 400) throw new Error('a forged signature got status ' + bad.status);
+    await new Promise((r) => setTimeout(r, 3100));
+    const wrongCause = await api('/api/move-payout', { cause: 1, to, signature });
+    if (wrongCause.status !== 400) throw new Error('a cause with no key got status ' + wrongCause.status);
+    sameText(wrongCause.body.error, 'this cause has no Zcash signing key');
+    await new Promise((r) => setTimeout(r, 3100));
+    const good = await api('/api/move-payout', { cause: 2, to, signature });
+    if (good.status !== 200) throw new Error('refused: ' + good.body.error);
+    await until('the new payout on the page', async () => (await api('/api/round')).body.causes[1].chain.payout.toLowerCase() === to.toLowerCase());
+    await until('the history line', async () => (await page.locator('#events').textContent()).includes('A well for a village moved its payout address.'));
+    await new Promise((r) => setTimeout(r, 3100));
+    const again = await api('/api/move-payout', { cause: 2, to, signature });
+    if (again.status !== 400) throw new Error('the same signed text worked twice');
+  });
   await check('the page had no script error', async () => {
     if (pageErrors.length) throw new Error(pageErrors.join(' | '));
   });

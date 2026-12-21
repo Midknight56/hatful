@@ -194,6 +194,10 @@ function draw() {
       el('button', { class: 'linkish', type: 'button', text: 'copy the whole key', onclick: (e) => copy(c.key, e.currentTarget) }))]),
   ];
   $('#facts').replaceChildren(...facts.flatMap(([k, v]) => [el('dt', { text: k }), el('dd', {}, v)]));
+  const select = $('#payout-cause');
+  const withKey = round.causes.filter((c) => !/^0x0+$/.test(c.chain.zSigner));
+  if (select.options.length !== withKey.length) select.replaceChildren(...withKey.map((c) => el('option', { value: String(c.id), text: c.name })));
+  $('#payout').hidden = withKey.length === 0;
   notice(round.testMode ? 'TEST MODE. The gifts on this page are invented by a test. They are not on any network.'
     : round.problem ? `The server has a problem: ${round.problem}` : '');
 }
@@ -267,6 +271,27 @@ $('#give-own').addEventListener('click', () => {
   $('#give-link').href = `zcash:${giving.address}?amount=${pickedSize()}`;
 });
 $('#give-copy').addEventListener('click', (e) => copy(giving.address, e.currentTarget));
+
+$('#payout').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const out = $('#payout-result');
+  const cause = Number($('#payout-cause').value);
+  const to = $('#payout-to').value.trim();
+  out.className = 'result';
+  try {
+    const { text } = await ask(`/api/payout-text?cause=${cause}&to=${encodeURIComponent(to)}`);
+    out.textContent = 'Your wallet asks you to sign one line of text.';
+    const { signText } = await import('./vendor/wallet.js');
+    const { signature } = await signText(text, round.zcash.network === 'main' ? 'mainnet' : 'testnet');
+    out.textContent = 'BNB Chain checks the signature…';
+    const a = await ask('/api/move-payout', { cause, to, signature });
+    out.textContent = `BNB Chain accepted the signature of the Zcash wallet. The match now goes to ${a.payout}.`;
+    await load();
+  } catch (err) {
+    out.className = 'result bad';
+    out.textContent = err.message || 'The wallet did not sign.';
+  }
+});
 
 async function load() {
   try {

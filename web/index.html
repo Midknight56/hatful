@@ -41,6 +41,14 @@
       <h2>Check it yourself</h2>
       <p>Nothing here asks you to trust this page. The match sits in a contract on BNB Chain. Each cause's counting key is public, so anyone can add up its gifts again.</p>
       <dl id="facts" class="facts"></dl>
+      <h3>For a cause: move your payout with your Zcash wallet</h3>
+      <p>A cause needs no BNB and no BNB wallet. It signs one line of text in its Zcash wallet. The contract on BNB Chain checks that signature by itself.</p>
+      <form id="payout" class="payout">
+        <label>Cause <select id="payout-cause" name="cause"></select></label>
+        <label>New BNB Chain address for the match <input id="payout-to" name="to" type="text" inputmode="text" autocomplete="off" spellcheck="false" placeholder="0x…" required></label>
+        <button type="submit" class="btn felt">Sign with NoirWallet</button>
+        <p id="payout-result" class="result" role="status"></p>
+      </form>
       <h3>What still shows</h3>
       <ul class="plain">
         <li>The amount and the time of every gift. That is the price of a public count. So gifts come in a few fixed sizes.</li>
