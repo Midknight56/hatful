@@ -1,0 +1,22 @@
+{
+  "network": "bscTestnet",
+  "chainId": 97,
+  "hatful": "0xf5232140614353906A269Ec69245ed53a018ED88",
+  "token": "0x061Fdd60b44AfEFb0FbB99fEE97626B660C90Ae1",
+  "fromBlock": 149864741,
+  "deployedAt": "2026-12-22T00:31:37.223Z",
+  "causes": [
+    {
+      "id": 1,
+      "name": "Books for a school",
+      "wallet": "cause1",
+      "payout": "0x06e2a201eEA0308a05A4d4407B25887Dc2193af3"
+    },
+    {
+      "id": 2,
+      "name": "A well for a village",
+      "wallet": "cause2",
+      "payout": "0x301F47a22845fb59B8b3a0610A667263E3c12bB2"
+    }
+  ]
+}

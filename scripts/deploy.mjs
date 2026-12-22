@@ -35,14 +35,17 @@ async function deploy(name, args) {
 }
 
 const balance = await provider.getBalance(r.organizer.address);
-const needs = ethers.parseEther(cfg.needsCoins ?? '0');
+// HATFUL_NEEDS and HATFUL_CAUSES let a round start small when there are few fee coins.
+const needs = ethers.parseEther(process.env.HATFUL_NEEDS ?? cfg.needsCoins ?? '0');
+const causeLimit = Number(process.env.HATFUL_CAUSES || 99);
 if (balance === 0n || balance < needs) {
   console.error(`Not enough coins for fees on ${net}.`);
-  console.error(`The organizer ${r.organizer.address} has ${ethers.formatEther(balance)} and needs ${cfg.needsCoins ?? 'some'}.`);
+  console.error(`The organizer ${r.organizer.address} has ${ethers.formatEther(balance)} and needs ${ethers.formatEther(needs)}.`);
   process.exit(1);
 }
 
 const token = await deploy('PracticeZec', []);
+console.log('fee coins left:', ethers.formatEther(await provider.getBalance(r.organizer.address)));
 const now = (await provider.getBlock('latest')).timestamp;
 const hat = await deploy('Hatful', [
   token.target,
@@ -57,7 +60,7 @@ const hat = await deploy('Hatful', [
 const block = await provider.getBlockNumber();
 
 const causes = [];
-for (let i = 0; i < zcash.causes.length; i++) {
+for (let i = 0; i < Math.min(zcash.causes.length, causeLimit); i++) {
   const z = zcash.causes[i];
   const keyHash = ethers.sha256(ethers.toUtf8Bytes(z.key));
   await (await hat.addCause(NAMES[i], keyHash, r.payouts[i].address, signers[z.wallet] ?? ethers.ZeroAddress)).wait();
@@ -68,7 +71,7 @@ for (let i = 0; i < zcash.causes.length; i++) {
 if (net !== 'local' && net !== 'test') {
   const left = await provider.getBalance(r.organizer.address);
   for (const [who, share] of [[r.poster, 50n], [r.sponsor, 30n]]) {
-    if ((await provider.getBalance(who.address)) === 0n) {
+    if (left >= ethers.parseEther('0.0001') && (await provider.getBalance(who.address)) === 0n) {
       await (await r.organizer.sendTransaction({ to: who.address, value: (left * share) / 100n })).wait();
       console.log('sent fee coins to', who.address);
     }
