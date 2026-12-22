@@ -223,6 +223,7 @@ function draw() {
     ['The match token (pZEC)', address(round.token)],
     ['Newest Zcash block counted', String(round.zcash.tip)],
     ['Time to challenge a count', round.rules ? `${round.rules.challengeSeconds} seconds` : ''],
+    ['The keeper\'s calls to BNB Chain', round.mixnet?.on ? 'go through the Nym mixnet' : 'go direct in this round'],
     ['The round takes counts until', round.rules ? new Date(round.rules.postDeadline * 1000).toLocaleString('en', { dateStyle: 'long', timeStyle: 'short' }) : ''],
     ...round.causes.map((c) => [`Counting key: ${c.name}`, el('span', {}, el('code', { text: short(c.key, 18) }), ' ',
       el('button', { class: 'linkish', type: 'button', text: 'copy the whole key', onclick: (e) => copy(c.key, e.currentTarget) }))]),

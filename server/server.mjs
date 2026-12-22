@@ -17,6 +17,15 @@ const GIFT_SIZES = ['0.0005', '0.001', '0.002']; // practice ZEC. Fixed sizes, s
 const MATCH_SIZES = ['0.005', '0.01', '0.02'];
 const cfg = networkOf(net);
 const { chain, zcash, hatfulAbi, tokenAbi } = loadRound(net);
+
+// HATFUL_MIXNET=1 sends every call to BNB Chain through the Nym mixnet. It must start before the
+// first call. If one call ever goes around it, the keeper stops (see pass()).
+let mixnet = null;
+if (process.env.HATFUL_MIXNET === '1') {
+  if (net === 'local' || net === 'test') throw new Error('the mixnet cannot reach a chain on this computer');
+  mixnet = await (await import('./mixnet.mjs')).startMixnet();
+  console.log(`calls to BNB Chain go through the Nym mixnet (tunnel ready after ${mixnet.setupMs} ms)`);
+}
 const provider = new ethers.JsonRpcProvider(cfg.rpc, cfg.chainId, { staticNetwork: true });
 const who = roles(net, provider);
 const hat = new ethers.Contract(chain.hatful, hatfulAbi, provider);
@@ -58,10 +67,15 @@ let lastError = null;
 let houseStart = null;
 let houseBalance = null;
 let chainNow = 0;
+let leaked = null;
 async function pass() {
-  if (busy) return;
+  if (busy || leaked) return;
   busy = true;
   try {
+    if (mixnet && mixnet.bypasses().length) {
+      leaked = [...new Set(mixnet.bypasses().map((c) => c.host))].join(', ');
+      throw new Error(`a call went around the mixnet (to ${leaked}). The keeper has stopped.`);
+    }
     await keeper.tick();
     await readEvents();
     chainNow = (await provider.getBlock('latest')).timestamp;
@@ -86,6 +100,7 @@ function roundView() {
     network: net, testMode: zc.test, localChain: net === 'local' || net === 'test', chainId: cfg.chainId, explorer: cfg.explorer, hatful: chain.hatful, token: chain.token,
     // What a visitor's own BNB Chain wallet needs to know about this chain.
     chain: { chainId: cfg.chainId, name: cfg.label, rpc: process.env.HATFUL_PUBLIC_RPC || cfg.rpc, coin: cfg.coin, explorer: cfg.explorer, practice: true, now: chainNow },
+    mixnet: mixnet ? { on: true, tunnelReadyMs: mixnet.setupMs } : { on: false },
     zcash: { network: zcash.network, tip: keeper.state.tip },
     rules: keeper.fixed && { challengeSeconds: keeper.fixed.window, closeHeight: keeper.fixed.closeHeight, postDeadline: keeper.fixed.postDeadline, bond: ethers.formatEther(keeper.fixed.bond) },
     causes: keeper.state.causes.map(({ leaves, ...c }) => ({ ...c, address: zOf[c.wallet].address, key: zOf[c.wallet].key })),

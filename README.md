@@ -31,6 +31,16 @@ Track: Shielded Labs x NoirWallet, Bringing ZEC to BNB Chain.
 
 **Adoption potential.** The need is written down by a named organizer, in the first section above. Any round that locks its match on BNB Chain can use it for givers who will not give in public.
 
+Track: Nym, Network Privacy for Wallets, Apps and Agents.
+
+**Network flow coverage.** The keeper is the agent that counts gifts and posts the count on BNB Chain. Its calls to BNB Chain go through the Nym mixnet. The report lists every outbound flow and gives a reason for each one that is still on the clearnet. Check it: [`docs/ROUTING-REPORT.md`](docs/ROUTING-REPORT.md), [`server/mixnet.mjs`](server/mixnet.mjs).
+
+**Routing report.** All four parts come from one real run on the BNB practice network: the echo service saw another address through the mixnet, no call went around the tunnel, a direct call made on purpose was caught, and four flows are timed both ways (about 0.5 to 0.8 s through the mixnet, about 0.08 s direct). Make it again with `node scripts/routing-report.mjs bscTestnet`.
+
+**End to end functionality on BNB Chain.** The same keeper runs the whole round: it posts counts, challenges wrong ones and makes them final. With `HATFUL_MIXNET=1` it stops if one call ever goes around the mixnet. The round on the BNB practice network is the next step, so this part is not shown there yet.
+
+**Use of the BNB stack.** The round is one contract on BNB Smart Chain, read and written through its public RPC.
+
 ## Try it
 
 ```bash
@@ -55,7 +65,7 @@ npm run demo
 - The round runs on a local test chain today. The round on the BNB practice network is next.
 - A visitor cannot yet recount the gifts inside the browser. A second server can.
 - Sponsors use a house account on the page. Their own BNB wallet is next.
-- Network privacy for the giver's own check is not built yet.
+- Network privacy covers the keeper's calls to BNB Chain. The giver's own check on the page, and the wallet server's link to the Zcash light server, are not routed yet.
 
 ## Who is trusted, and what still shows
 
