@@ -21,7 +21,7 @@ ZEC stays native on Zcash. No bridge and no keeper holds anyone's coins.
 
 Track: Shielded Labs x NoirWallet, Bringing ZEC to BNB Chain.
 
-**Functionality.** One complete flow runs from a hidden ZEC gift to a payout on a contract. A real hidden gift of 0.0005 ZEC on the Zcash practice network (payment `092776bbb98084be4cc769f347276a824464ca21f1624b7b89664f177aec76ee`, block 4,770,827) was counted, posted to the contract and matched one for one. A second real gift came from NoirWallet through the page (payment `5a0ec0961149bfa2bf6a442c9e2da3bedabb6d69bc0dae1b659b016847f1b3cd`). 30 contract and keeper tests, 9 counting tests and 20 browser checks pass. Check it: [`contracts/Hatful.sol`](contracts/Hatful.sol), [`server/keeper.mjs`](server/keeper.mjs), [`e2e/run.mjs`](e2e/run.mjs).
+**Functionality.** One complete flow runs from a hidden ZEC gift to a payout on a contract. A real hidden gift of 0.0005 ZEC on the Zcash practice network (payment `092776bbb98084be4cc769f347276a824464ca21f1624b7b89664f177aec76ee`, block 4,770,827) was counted, posted to the contract on the BNB practice network (round `0xf5232140614353906A269Ec69245ed53a018ED88`, count `0xb75964f9e19070c03f04e4589e83085e3078998b68751fd7b85d8438a73ee498`) and matched one for one there (payout `0x0ed11ccca6a7db8179662f16217f4ade81d6b067f0067120772d65bc5d273f53`). A second real gift came from NoirWallet through the page (payment `5a0ec0961149bfa2bf6a442c9e2da3bedabb6d69bc0dae1b659b016847f1b3cd`) and was matched the same way (payout `0xd264cc68997ef3e49b51183ed32a5eff84da6bd72548cea5749ecf83877aa02e`). 30 contract and keeper tests, 9 counting tests and 20 browser checks pass. Check it: [`contracts/Hatful.sol`](contracts/Hatful.sol), [`server/keeper.mjs`](server/keeper.mjs), [`e2e/run.mjs`](e2e/run.mjs).
 
 **ZEC adoption.** A giver uses hidden ZEC the way it is meant to be used, and a fundraiser can still show a public total. That is the thing the round above could not do. The page pays through the Zcash Wallet Adapter for NoirWallet. Check it: [`web/src/wallet.js`](web/src/wallet.js), [`count/gifts.mjs`](count/gifts.mjs).
 
@@ -62,7 +62,7 @@ npm run demo
 
 ## What does not work yet
 
-- The round contract is on the BNB practice network at `0xf5232140614353906A269Ec69245ed53a018ED88`, with two causes. Counting gifts there waits for fee coins. The whole flow, from gift to payout, has run on a local test chain so far.
+- The page has no public web address yet. The round on the BNB practice network has two causes so far.
 - A visitor cannot yet recount the gifts inside the browser. A second server can.
 - Sponsors use a house account on the page. Their own BNB wallet is next.
 - Network privacy covers the keeper: its calls to BNB Chain and its link to the Zcash light server. The giver's own check on the page is not routed yet.
