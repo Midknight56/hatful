@@ -1,6 +1,6 @@
 # Routing report: the Hatful keeper on BNB Smart Chain Testnet
 
-Made by `node scripts/routing-report.mjs bscTestnet` on 2026-12-22. Node v24.19.0. The tunnel was ready after 7072 ms.
+Made by `node scripts/routing-report.mjs bscTestnet` on 2026-12-22. Node v24.19.0. The tunnel was ready after 7472 ms.
 The keeper is the program that counts gifts and posts the count on BNB Chain. This report covers its calls to BNB Chain. It only read: no transaction was sent.
 
 ## 1. Outbound flows
@@ -14,7 +14,7 @@ The keeper is the program that counts gifts and posts the count on BNB Chain. Th
 | The source address question to an echo service (https://api.ipify.org) | mixnet | |
 | The Nym topology service and the entry gateway | clearnet | The tunnel itself: the client must reach the mixnet first. The gateway sees this address, not the destinations. |
 | The local wallet server that holds the public counting keys (127.0.0.1) | local | It never leaves this computer. |
-| The wallet server's own link to the Zcash light server | clearnet | It runs in another program. It is not routed yet. The wallet server has a proxy setting for this, and that is the next step. |
+| The wallet server's link to the Zcash light server (`testnet.zec.rocks:443`), where it reads the gifts | mixnet | Through Nym's SOCKS proxy client. See part 5. |
 | One direct request to the chain, on purpose | clearnet | The control for part 3. |
 | The direct baseline for part 2 and part 4 | clearnet | Made on purpose, after the app's work, to compare. |
 
@@ -22,7 +22,7 @@ The keeper is the program that counts gifts and posts the count on BNB Chain. Th
 
 | Path | Address |
 |---|---|
-| Mixnet | 37.221.208.234 |
+| Mixnet | 13.140.190.165 |
 | Direct | 203.0.113.7 (a stand in: the real address is not written down) |
 
 Result: PASS, the two addresses differ
@@ -44,11 +44,22 @@ Limits: the tunnel hosts are allowed after setup. Sockets that are used again, U
 
 | Flow | Mixnet ms | Direct ms |
 |---|---|---|
-| ethers eth_blockNumber: the keeper reads the newest block | 634 | 84 |
-| ethers eth_getBalance: the poster checks its fee coins | 773 | 74 |
-| ethers eth_gasPrice: the poster reads the fee price | 625 | 73 |
-| ethers eth_getCode: the keeper looks for the round contract | 495 | 78 |
+| ethers eth_blockNumber: the keeper reads the newest block | 728 | 75 |
+| ethers eth_getBalance: the poster checks its fee coins | 503 | 73 |
+| ethers eth_gasPrice: the poster reads the fee price | 891 | 86 |
+| ethers eth_getCode: the keeper looks for the round contract | 1043 | 69 |
 
-Tunnel setup: 7072 ms, once for each start of the program. The first call to the chain after setup took 12477 ms.
+Tunnel setup: 7472 ms, once for each start of the program. The first call to the chain after setup took 8815 ms.
+
+## 5. The Zcash side: a hidden pool client that protects its network data
+
+The keeper reads the gifts from a wallet server that holds only public counting keys. That wallet server is started with `--proxy`, so its link to the Zcash light server goes through Nym's SOCKS proxy client. Checked on 2026-12-22 with `scripts/zcash/nym-proxy-check.sh`.
+
+| Check | Result |
+|---|---|
+| Newest Zcash block through the mixnet, and direct | 4770969 and 4770969 |
+| Time for that question through the mixnet, and direct | 4998 ms and 417 ms |
+| Address an echo service saw through the proxy | 185.191.239.157 (it differs from the direct address: yes) |
+| With a proxy address where nothing listens, the wallet server fails and does not go direct | yes |
 
 Overall: PASS

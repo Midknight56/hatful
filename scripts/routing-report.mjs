@@ -81,6 +81,10 @@ let directIp = null;
 if (echo) { try { directIp = await sourceIp(fetch, echo); } catch { /* stays unknown */ } }
 const differ = Boolean(viaMixnet && directIp && viaMixnet !== directIp);
 
+// The Zcash link is checked by scripts/zcash/nym-proxy-check.sh, inside Linux, where the wallet server runs.
+const zfile = root('docs/zcash-link-check.json');
+const zlink = fs.existsSync(zfile) ? JSON.parse(fs.readFileSync(zfile, 'utf8')) : null;
+
 // ---- write the report. This computer's own address is never written down. ----
 const hosts = {};
 for (const c of mixnet.connections.filter((x) => x.phase === 'setup')) hosts[`${c.host}:${c.port}`] = (hosts[`${c.host}:${c.port}`] || 0) + 1;
@@ -100,7 +104,8 @@ const lines = [
   `| The source address question to an echo service (${echo ?? 'none answered'}) | mixnet | |`,
   '| The Nym topology service and the entry gateway | clearnet | The tunnel itself: the client must reach the mixnet first. The gateway sees this address, not the destinations. |',
   '| The local wallet server that holds the public counting keys (127.0.0.1) | local | It never leaves this computer. |',
-  '| The wallet server\'s own link to the Zcash light server | clearnet | It runs in another program. It is not routed yet. The wallet server has a proxy setting for this, and that is the next step. |',
+  zlink ? `| The wallet server's link to the Zcash light server (\`${zlink.lightServer}\`), where it reads the gifts | mixnet | Through Nym's SOCKS proxy client. See part 5. |`
+    : '| The wallet server\'s own link to the Zcash light server | clearnet | It runs in another program. Start it with its proxy setting and run `scripts/zcash/nym-proxy-check.sh` to route it. |',
   '| One direct request to the chain, on purpose | clearnet | The control for part 3. |',
   '| The direct baseline for part 2 and part 4 | clearnet | Made on purpose, after the app\'s work, to compare. |',
   '',
@@ -134,6 +139,19 @@ const lines = [
   '',
   `Tunnel setup: ${mixnet.setupMs} ms, once for each start of the program. The first call to the chain after setup took ${firstCallMs} ms.`,
   '',
+  ...(zlink ? [
+    '## 5. The Zcash side: a hidden pool client that protects its network data',
+    '',
+    `The keeper reads the gifts from a wallet server that holds only public counting keys. That wallet server is started with \`--proxy\`, so its link to the Zcash light server goes through Nym's SOCKS proxy client. Checked on ${zlink.date} with \`scripts/zcash/nym-proxy-check.sh\`.`,
+    '',
+    '| Check | Result |',
+    '|---|---|',
+    `| Newest Zcash block through the mixnet, and direct | ${zlink.tipThroughMixnet} and ${zlink.tipDirect} |`,
+    `| Time for that question through the mixnet, and direct | ${zlink.throughMixnetMs} ms and ${zlink.directMs} ms |`,
+    `| Address an echo service saw through the proxy | ${zlink.echoThroughMixnet} (it differs from the direct address: ${zlink.addressDiffers}) |`,
+    `| With a proxy address where nothing listens, the wallet server fails and does not go direct | ${zlink.failsClosedWithoutProxy} |`,
+    '',
+  ] : []),
   `Overall: ${pass ? 'PASS' : 'FAIL'}`,
   '',
 ];

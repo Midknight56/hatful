@@ -6,6 +6,7 @@
 //   4. the Hatful server and page.
 // Stop it with Ctrl+C. Everything it started stops with it.
 import { execFileSync, spawn } from 'node:child_process';
+import net from 'node:net';
 import fs from 'node:fs';
 import { loadEnv } from '../server/env.mjs';
 import { networkOf, root } from '../server/config.mjs';
@@ -58,6 +59,16 @@ const local = networkOf('local');
 const rpcUp = () => up(local.rpc, { jsonrpc: '2.0', id: 1, method: 'eth_chainId', params: [] });
 
 try {
+  // The Nym proxy comes first when the counter is set to use it, or the counter cannot reach its light server.
+  const portOpen = (port) => new Promise((done) => {
+    const s = net.connect({ host: '127.0.0.1', port }, () => { s.destroy(); done(true); });
+    s.on('error', () => done(false));
+  });
+  if (process.env.ZCASH_NYM_START && !(await portOpen(1080))) {
+    say('starting the Nym proxy for the Zcash counter');
+    start('nym', process.env.ZCASH_NYM_START);
+    await waitFor('the Nym proxy', () => portOpen(1080), 90);
+  }
   // A wallet server answers 401 without a password. That still means it is up.
   if (!(await up(counterUrl))) {
     if (!process.env.ZCASH_COUNTER_START) throw new Error('the look-only counter is not running. Start it, or set ZCASH_COUNTER_START in .env.local (see docs/RUN.md)');

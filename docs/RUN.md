@@ -35,6 +35,16 @@ npm run e2e     # the play through in a hidden browser (it invents its own Zcash
    ```
    Open http://localhost:4880.
 
+## The counter through the Nym mixnet
+The counter can reach the Zcash light server through Nym, so that server cannot tie the counted causes to your network address.
+1. Inside Linux, once: `bash scripts/zcash/nym-proxy.sh setup <provider address>`. It downloads Nym's SOCKS proxy client from Nym's official release and checks its published hash. A provider is the Nym address of an exit gateway. Nym's API lists them.
+2. Keep it running: `bash scripts/zcash/nym-proxy.sh run`. It listens on 127.0.0.1:1080.
+3. Start the counter with `--proxy socks5://127.0.0.1:1080`.
+4. Prove it: `bash scripts/zcash/nym-proxy-check.sh > docs/zcash-link-check.json`, then `node scripts/routing-report.mjs bscTestnet` writes `docs/ROUTING-REPORT.md`.
+
+In `.env.local`, `ZCASH_NYM_START` and `ZCASH_COUNTER_START` let `npm run demo` start both.
+To stop the Linux programs: `bash scripts/zcash/stop-practice-servers.sh all`.
+
 ## Count it yourself
 Anyone can check a round with nothing but its public parts.
 1. Run your own `zecd` with look only wallets made from the counting keys in `deployments/zcash-practice.json` (`zecd init --wallet <name> --ufvk <key>`).
