@@ -18,7 +18,8 @@ const say = (t) => console.log('[demo] ' + t);
 function start(name, command) {
   const child = spawn(command, { cwd: root(), shell: true, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
   const show = (d) => String(d).split(/\r?\n/).filter((l) => l.trim() && !l.includes('Failed to translate')).forEach((l) => console.log(`[${name}] ${l}`));
-  if (name === 'page') { child.stdout.on('data', show); child.stderr.on('data', show); } else child.stderr.on('data', () => {});
+  // Every pipe must be read, or the child stops when its pipe is full. The chain writes a line for each request.
+  if (name === 'page') { child.stdout.on('data', show); child.stderr.on('data', show); } else { child.stdout.resume(); child.stderr.resume(); }
   child.on('exit', (code) => { if (!stopping) say(`${name} stopped (code ${code})`); });
   kids.push(child);
 }

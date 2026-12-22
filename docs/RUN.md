@@ -35,6 +35,16 @@ npm run e2e     # the play through in a hidden browser (it invents its own Zcash
    ```
    Open http://localhost:4880.
 
+## Count it yourself
+Anyone can check a round with nothing but its public parts.
+1. Run your own `zecd` with look only wallets made from the counting keys in `deployments/zcash-practice.json` (`zecd init --wallet <name> --ufvk <key>`).
+2. Point `ZCASH_COUNTER_RPC` and `ZCASH_COUNTER_PASSWORD` at it.
+3. Run:
+   ```bash
+   node scripts/recount.mjs local
+   ```
+   It prints your own count beside the count that the contract accepted, and says if they match.
+
 ## A round on the BNB practice network (chain 97)
 1. Write a keys file outside the repo: nine private keys, one per line, in this order:
    organizer, house sponsor, poster, three counters, three payout addresses.
