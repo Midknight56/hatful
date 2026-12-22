@@ -13,5 +13,6 @@ tmp/
 web/vendor/
 deployments/local.json
 deployments/test.json
+deployments/rehearsal.json
 e2e/out/
 *.log

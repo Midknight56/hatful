@@ -12,6 +12,9 @@ const NETWORKS = {
   local: { rpc: 'http://127.0.0.1:8545', chainId: 31337, challengeSeconds: 20, resolveSeconds: 600, bond: '0.001', explorer: null, label: 'Local test chain', coin: 'ETH' },
   // The same, on another port, for the automated play-through.
   test: { rpc: 'http://127.0.0.1:8546', chainId: 31337, challengeSeconds: 4, resolveSeconds: 600, bond: '0.001', explorer: null, label: 'Local test chain', coin: 'ETH' },
+  // A local chain that is treated like a real network: keys from the keys file, fee sharing, the
+  // small bond. It is for a rehearsal before the first run on the BNB practice network.
+  rehearsal: { rpc: 'http://127.0.0.1:8548', chainId: 31337, challengeSeconds: 5, resolveSeconds: 600, bond: '0.00001', needsCoins: '0.0012', explorer: null, label: 'Local rehearsal chain', coin: 'ETH' },
   // The BNB practice network. Coins there have no value.
   bscTestnet: {
     rpc: process.env.BSC_TESTNET_RPC || 'https://bsc-testnet-rpc.publicnode.com', chainId: 97,

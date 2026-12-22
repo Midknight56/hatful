@@ -22,7 +22,7 @@ const { chain, zcash, hatfulAbi, tokenAbi } = loadRound(net);
 // first call. If one call ever goes around it, the keeper stops (see pass()).
 let mixnet = null;
 if (process.env.HATFUL_MIXNET === '1') {
-  if (net === 'local' || net === 'test') throw new Error('the mixnet cannot reach a chain on this computer');
+  if (/127\.0\.0\.1|localhost/.test(cfg.rpc)) throw new Error('the mixnet cannot reach a chain on this computer');
   mixnet = await (await import('./mixnet.mjs')).startMixnet();
   console.log(`calls to BNB Chain go through the Nym mixnet (tunnel ready after ${mixnet.setupMs} ms)`);
 }
