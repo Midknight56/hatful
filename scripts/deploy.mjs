@@ -95,6 +95,13 @@ if (!cfg.testKeys) {
   }
 }
 
+// The house sponsor gets practice tokens and allows the new round to take them. So a match that a
+// visitor asks for is one transaction.
+const purse = token.connect(r.sponsor);
+const most = await purse.MAX_MINT();
+if ((await purse.balanceOf(r.sponsor.address)) < most / 2n) await (await purse.mint(r.sponsor.address, most)).wait();
+await (await purse.approve(hat.target, ethers.MaxUint256)).wait();
+
 const out = { network: net, chainId: cfg.chainId, hatful: hat.target, token: token.target, pass: pass.target, proofChecker: checker.target, openHeight, fromBlock: block, deployedAt: new Date().toISOString(), causes };
 fs.mkdirSync(root('deployments'), { recursive: true });
 fs.writeFileSync(root(`deployments/${net}.json`), JSON.stringify(out, null, 2) + '\n');

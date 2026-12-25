@@ -23,7 +23,7 @@ export function openTunnel(say = () => {}) {
   tunnel ??= (async () => {
     say('Loading the mixnet program…');
     const mix = await import('@nymproject/mix-fetch');
-    say('Opening a tunnel through the Nym mixnet. This takes 5 to 30 seconds…');
+    say('Opening a tunnel through the Nym mixnet. The first answer takes up to 30 seconds…');
     const t0 = performance.now();
     await mix.setupMixTunnel();
     return { fetch: noted(mix.mixFetch, true), ms: Math.round(performance.now() - t0) };
@@ -90,8 +90,9 @@ export async function payoutText(round, causeId, to, say) {
  */
 export async function countRound(round, { say = () => {}, step = () => {} } = {}) {
   const causes = round.causes.map(({ id, key, name }) => ({ id, key, name }));
-  const outside = [round.chain.rpc, round.zcash.lightServer];
-  for (const url of outside) wayTo(url).catch(() => {}); // the tunnel takes some seconds, so it starts now
+  // The tunnel, and the first answer of each host inside it, take some seconds. So both begin now.
+  chain(round).then((hat) => hat.runner.provider.getBlockNumber()).catch(() => {});
+  wayTo(round.zcash.lightServer).then((send) => new LightServer({ url: round.zcash.lightServer, fetch: send }).tip()).catch(() => {});
   say('Reading every Zcash block of this round…');
   const wasm = await fetch('vendor/counter.wasm').then((r) => r.arrayBuffer());
   const t0 = performance.now();
@@ -102,8 +103,9 @@ export async function countRound(round, { say = () => {}, step = () => {} } = {}
   const gifts = book.notes.filter((n) => n.gift);
   step({ from: round.zcash.from, at: round.zcash.tip, to: round.zcash.tip, notes: book.notes, done: true });
 
-  const hat = await chain(round, say);
-  say('Asking BNB Chain what it has accepted…');
+  say('Opening a tunnel through the Nym mixnet, so nobody sees who asks. The first answer takes up to 30 seconds…');
+  const hat = await chain(round);
+  say('Asking BNB Chain through the mixnet what it has accepted…');
   const board = await hat.board();
   if (Number(board.openHeight) !== round.zcash.from) throw new Error(`BNB Chain says that this round begins at block ${board.openHeight}, and the page says ${round.zcash.from}.`);
   const same = causes.map((c) => {

@@ -41,7 +41,20 @@ export class Zecd {
   }
 
   height() { return this.call('getblockcount'); }
-  balance() { return this.call('getbalance'); }
+
+  /**
+   * The coins that can go out now, and all coins: change that waits for its blocks is in `all`.
+   * While the wallet reads a new block, it calls every coin "not ready" for a few seconds. So a
+   * zero is asked again before it is believed.
+   */
+  async money() {
+    for (let tries = 1; ; tries++) {
+      const { mine } = await this.call('getbalances');
+      const all = mine.trusted + mine.untrusted_pending;
+      if (mine.trusted > 0 || all === 0 || tries === 8) return { ready: mine.trusted, all };
+      await new Promise((r) => setTimeout(r, 2000));
+    }
+  }
 
   /** Every payment of this wallet, oldest pages included. */
   async payments() {
@@ -55,12 +68,16 @@ export class Zecd {
     return out;
   }
 
-  /** Send a hidden payment with a sealed note. Returns the transaction id when the wallet has built it. */
-  async sendHidden(to, amountZec, note = '') {
-    const from = await this.call('z_getaddressforaccount', [0]).then((r) => r.address ?? r).catch(() => null);
+  /** Sends a hidden payment with a sealed note. Gives the transaction id when the wallet has built it. */
+  sendHidden(to, amountZec, note = '') {
     const memo = Buffer.from(note, 'utf8').toString('hex');
-    const outputs = [{ address: to, amount: Number(amountZec), ...(memo ? { memo } : {}) }];
-    const op = await this.call('z_sendmany', [from ?? 'ANY_TADDR', outputs, 1]);
+    return this.send([{ address: to, amount: Number(amountZec), ...(memo ? { memo } : {}) }]);
+  }
+
+  /** Sends one payment with one or more parts: [{ address, amount, memo }]. */
+  async send(outputs) {
+    const { address } = await this.call('z_getaddressforaccount', [0]);
+    const op = await this.call('z_sendmany', [address, outputs, 1]);
     const id = typeof op === 'string' ? op : op.opid;
     for (let i = 0; i < 60; i++) {
       const [status] = await this.call('z_getoperationstatus', [[id]]);

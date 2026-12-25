@@ -37,7 +37,7 @@ if (process.argv[1]?.endsWith('light-server.mjs')) {
   let questions = 0;
   const sent = []; // the gifts of the house wallet
   const wallet = {
-    getbalance: () => 1,
+    getbalances: () => ({ mine: { trusted: 1, untrusted_pending: 0 } }),
     z_getaddressforaccount: () => ({ address: 'the house' }),
     z_sendmany: ([, outputs]) => { sent.push({ ...outputs[0], txid: randomBytes(32).toString('hex') }); return `opid-${sent.length - 1}`; },
     z_getoperationstatus: ([[id]]) => [{ status: 'success', result: { txid: sent[id.slice(5)].txid } }],

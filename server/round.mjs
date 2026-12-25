@@ -25,15 +25,15 @@ export class Round {
   constructor({ chain, zcashFile, cfg, abis, provider, who, zcash, mixnet, dataFile, log }) {
     Object.assign(this, { chain, cfg, provider, who, zcash, mixnet, dataFile, log });
     this.hat = new ethers.Contract(chain.hatful, abis.hatful, provider);
-    this.token = new ethers.Contract(chain.token, abis.token, provider);
     this.passes = chain.pass ? new ethers.Contract(chain.pass, abis.pass, provider) : null;
     this.causes = chain.causes.map((c) => ({ ...c, ...zcashFile.causes.find((z) => z.wallet === c.wallet) }));
     this.network = zcashFile.network;
     this.keeper = new Keeper({ hat: this.hat, poster: who.poster, counters: who.counters, causes: this.causes, zcash, log });
-    this.house = { balance: null };
+    this.house = null; // the coins of the house wallet: { ready, all }. null: no wallet here, or it is down
     this.problem = null;
     this.busy = null;
     this.passesDone = 0;
+    this.goodAt = Date.now(); // the last pass without a problem
     this.look = 0;
     // What is kept belongs to one round. A test chain that starts again uses the same addresses again.
     const id = `${chain.hatful} ${chain.deployedAt}`;
@@ -54,12 +54,9 @@ export class Round {
       if (this.leaked) throw new Error(`a call went around the mixnet (to ${this.leaked}). The keeper has stopped.`);
       await this.keeper.tick();
       await this.readEvents();
-      if (this.zcash.house && this.passesDone % 4 === 0) {
-        this.house.balance = Number(await this.zcash.house.balance());
-        const day = new Date().toISOString().slice(0, 10);
-        if (this.past.house?.day !== day) { this.past.house = { day, start: this.house.balance }; this.keep(); }
-      }
+      if (this.passesDone % 4 === 0 || this.houseGives() === 'soon') await this.lookAtHouse();
       this.passesDone += 1;
+      this.goodAt = Date.now();
       this.problem = null;
     } catch (e) {
       this.problem = e.shortMessage || e.message;
@@ -67,16 +64,29 @@ export class Round {
     }
   }
 
+  /** The house wallet only helps visitors. When it is down, the counting goes on. */
+  async lookAtHouse() {
+    if (!this.zcash.house) return;
+    this.house = await this.zcash.house.money().catch((e) => { this.log('the house wallet does not answer:', e.message); return null; });
+    if (!this.house) return;
+    const day = new Date().toISOString().slice(0, 10);
+    const { past } = this;
+    if (past.house?.day === day && past.house.start >= this.house.all) return;
+    past.house = { day, start: this.house.all }; // the most it had today
+    this.keep();
+  }
+
   /**
-   * What happened on BNB Chain, newest first. It asks only when the round has changed or a job was
-   * done. Then it looks three times and a few blocks back, because not every public node of BNB
-   * Chain knows the newest block at once.
+   * What happened on BNB Chain, newest first. It asks when the round has changed or a job was done,
+   * and then it looks three times and a few blocks back, because not every public node of BNB Chain
+   * knows the newest block at once. It also asks every fourth pass: a sponsor who takes back a match,
+   * and a pass that a giver claims by themselves, change nothing in what the keeper compares.
    */
   async readEvents() {
     const { causes, postTotal } = this.keeper.state;
     const now = JSON.stringify([postTotal, causes.map((c) => c.chain)]);
     if (now !== this.past.seen) this.look = 3;
-    if (!this.look && this.passesDone % 40 !== 0) return;
+    if (!this.look && this.passesDone % 4 !== 0) return;
     this.look = Math.max(0, this.look - 1);
     const tip = Number(await this.provider.send('eth_blockNumber', [])); // `getBlockNumber` may give an older answer
     const known = new Set(this.past.events.map((e) => e.tx + e.index));
@@ -103,7 +113,7 @@ export class Round {
 
   /** Everything the page needs. Nothing in it is a secret. */
   view() {
-    const { cfg, chain, keeper: { state }, house } = this;
+    const { cfg, chain, keeper: { state } } = this;
     return {
       testMode: this.zcash.test, network: this.network, hatful: chain.hatful, token: chain.token, pass: chain.pass ?? null,
       // What a visitor's own BNB Chain wallet needs to know about this chain.
@@ -113,13 +123,17 @@ export class Round {
       rules: state.rules, chainTime: state.chainTime, updatedAt: state.updatedAt,
       causes: state.causes.map((c) => ({ ...c, address: this.causes.find((x) => x.id === c.id).address, key: this.causes.find((x) => x.id === c.id).key })),
       events: this.past.events.slice(0, 24),
-      house: { giftSizes: GIFT_SIZES, matchSizes: MATCH_SIZES, canGive: this.canGive(), balance: house.balance },
+      house: { giftSizes: GIFT_SIZES, matchSizes: MATCH_SIZES, gives: this.houseGives() },
       problem: this.problem,
     };
   }
 
-  // Each day the house gives at most a fifth of what it had that morning. So it never runs dry.
-  canGive() { return this.house.balance !== null && this.house.balance > 0.8 * (this.past.house?.start ?? Infinity); }
+  /** 'now', 'soon' (its change waits for the next blocks), 'tomorrow', or 'never' (no wallet here). */
+  houseGives() {
+    if (!this.house) return 'never';
+    if (this.house.all <= 0.8 * this.past.house.start) return 'tomorrow'; // at most a fifth a day, so it never runs dry
+    return this.house.ready > Number(GIFT_SIZES.at(-1)) + 0.0005 ? 'now' : 'soon'; // the biggest gift and its fee
+  }
 
   cause(id) {
     const c = this.causes.find((x) => x.id === Number(id));
@@ -141,10 +155,13 @@ export class Round {
   jobs = {
     gift: async ({ cause, size, note = 'hatful gift' }) => {
       const c = this.cause(cause);
-      if (!this.zcash.house) throw no(503, 'this server has no house wallet');
       if (!GIFT_SIZES.includes(size)) throw no(400, 'pick one of the gift sizes');
       if (!NOTE.test(note)) throw no(400, 'that note is not in the right form');
-      if (!this.canGive()) throw no(429, 'the house wallet gave enough for today. It gives again tomorrow.');
+      await this.lookAtHouse();
+      const gives = this.houseGives();
+      if (gives === 'never') throw no(503, 'no house wallet answers here');
+      if (gives === 'tomorrow') throw no(429, 'the house wallet gave enough for today. It gives again tomorrow.');
+      if (gives === 'soon') throw no(429, 'the house wallet waits for its change. Try again in two minutes.');
       const txid = await this.zcash.house.sendHidden(c.address, size, note);
       this.zcash.remember(c.id, txid, size);
       this.log(`house gift ${size} to cause ${c.id}: ${txid}`);
@@ -155,13 +172,8 @@ export class Round {
       const c = this.cause(cause);
       if (!MATCH_SIZES.includes(amount)) throw no(400, 'pick one of the match sizes');
       const units = toZat(amount) * BigInt(this.keeper.state.rules.unitsPerZat);
-      const { sponsor } = this.who;
-      const receipt = await this.send(sponsor, async () => {
-        const token = this.token.connect(sponsor);
-        if ((await token.balanceOf(sponsor.address)) < units) await (await token.mint(sponsor.address, units)).wait();
-        if ((await token.allowance(sponsor.address, this.chain.hatful)) < units) await (await token.approve(this.chain.hatful, ethers.MaxUint256)).wait();
-        return this.hat.connect(sponsor).lockMatch(c.id, units);
-      });
+      const { sponsor } = this.who; // scripts/deploy.mjs gave it tokens, and it allows this round to take them
+      const receipt = await this.send(sponsor, () => this.hat.connect(sponsor).lockMatch(c.id, units));
       this.log(`house match ${amount} for cause ${c.id}: ${receipt.hash}`);
       return { tx: receipt.hash };
     },

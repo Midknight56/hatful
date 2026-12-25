@@ -1,163 +1,328 @@
-// Makes the routing report: where the keeper's network traffic goes, with proof.
-// It runs the keeper's real BNB Chain reads through the Nym mixnet and writes docs/ROUTING-REPORT.md
-// with four parts: the outbound flows, the source address check, the bypass check and the latency.
-// It only reads. It sends no transaction and needs no coins.
-// Usage: node scripts/routing-report.mjs [bscTestnet]
+// Makes the routing report: where every call of Hatful goes, with proof.
+//   docs/ROUTING-REPORT.md     for people
+//   docs/routing-report.json   the numbers behind it
+// Three programs make calls, and the report checks each one:
+//   the keeper        its own record of every call since the round began (data/<network>/flows.json),
+//                     and the same kinds of calls again now, through the mixnet and direct
+//   the visitor       a hidden browser opens the page and does what a visitor does. The browser's
+//                     own network log then tells which hosts it really reached
+//   the house wallet  `scripts/zcash/nym-proxy-check.sh` runs inside Linux and writes docs/zcash-link-check.json
+// It needs no key. It sends one old transaction again, which the chain already has.
+// Usage: node scripts/routing-report.mjs [bscTestnet] [address of the page]
+import { spawn } from 'node:child_process';
 import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { ethers } from 'ethers';
 import { loadEnv } from '../server/env.mjs';
-import { networkOf, root } from '../server/config.mjs';
-import { startMixnet } from '../server/mixnet.mjs';
+import { loadRound, networkOf, root } from '../server/config.mjs';
+import { LIGHT_SERVERS, LightServer } from '../count/zcash.mjs';
 
-loadEnv();
-const net = process.argv[2] || 'bscTestnet';
-const cfg = networkOf(net);
-if (/127\.0\.0\.1|localhost/.test(cfg.rpc)) throw new Error('the mixnet cannot reach a chain on this computer. Use bscTestnet.');
 const RUNS = Number(process.env.REPORT_RUNS || 3);
-const ECHO = ['https://api.ipify.org', 'https://icanhazip.com', 'https://checkip.amazonaws.com'];
-const WATCHED = '0x6C8aA93040131741C64Ad6A07Bb2FF73214Ca5B6'; // the practice organizer address, public
-const guard = setTimeout(() => { console.error('gave up after 5 minutes'); process.exit(2); }, 300000);
-
-const median = (list) => [...list].sort((a, b) => a - b)[Math.floor(list.length / 2)];
+const ECHO = 'https://api.ipify.org';
+// What Chrome asks by itself on every page with a form. No page can start it or stop it.
+const BROWSERS_OWN = { 'content-autofill.googleapis.com': "Chrome's own helper for form fields. The browser asks it, not the page" };
+const median = (list) => (list.length ? [...list].sort((a, b) => a - b)[Math.floor(list.length / 2)] : null);
 const timed = async (fn) => { const t = performance.now(); await fn(); return Math.round(performance.now() - t); };
-const isIp = (s) => /^(\d{1,3}\.){3}\d{1,3}$|^[0-9a-f]*:[0-9a-f:.]+$/i.test(s);
-async function sourceIp(fetchFn, url) {
-  const res = await fetchFn(url, { signal: AbortSignal.timeout(30000) });
-  if (!res.ok) throw new Error('echo service answered ' + res.status);
-  const ip = (await res.text()).trim();
-  if (!isIp(ip)) throw new Error('not an address');
-  return ip;
+const addressFrom = async (send) => {
+  const text = (await (await send(ECHO, { signal: AbortSignal.timeout(45000) })).text()).trim();
+  if (!/^(\d{1,3}\.){3}\d{1,3}$/.test(text)) throw new Error('the echo service gave no address');
+  return text;
+};
+const chainAsk = (url, method, params) => async (send) => {
+  const res = await send(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }) });
+  const answer = await res.json();
+  if (answer.result === undefined && !/known|nonce/i.test(answer.error?.message ?? '')) throw new Error(`${method}: ${answer.error?.message}`);
+};
+
+if (process.argv[2] === '--visitor') await visitor(process.argv[3], JSON.parse(process.argv[4]));
+else await report(process.argv[2] || 'bscTestnet', process.argv[3]);
+
+// ---- the visitor's browser. It runs in its own process and prints one line of JSON. ----
+async function visitor(address, { rpc, board, lightServer }) {
+  const { openBrowser } = await import('../e2e/world.mjs');
+  const netLog = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'hatful-')), 'net.json');
+  const browser = await openBrowser([`--log-net-log=${netLog}`]);
+  const page = await browser.newPage();
+  await page.goto(address);
+  await page.locator('#causes article').first().waitFor({ timeout: 30000 });
+  // What a visitor does: the page counts the round again. It asks BNB Chain and an independent Zcash server.
+  await page.locator('#again-go').click();
+  await page.waitForFunction(() => /^Done|stopped|does not fit/.test(document.querySelector('#again-say').textContent), null, { timeout: 100000 });
+  const out = await page.evaluate(async ({ echo, rpc, board, runs }) => {
+    const door = await import('/vendor/private.js');
+    const { fetch: send, ms: tunnelReadyMs } = await door.openTunnel();
+    const said = document.querySelector('#again-say').textContent;
+    const asked = door.asked.map(({ host, mixnet, ms, bytes }) => ({ host, mixnet, ms, bytes }));
+    const seen = (await (await send(echo)).text()).trim();
+    const times = [];
+    for (let i = 0; i < runs; i++) {
+      const t = performance.now();
+      await send(rpc, { method: 'POST', headers: { 'content-type': 'application/json' }, body: board });
+      times.push(Math.round(performance.now() - t));
+    }
+    // The control: a direct call from the page. The browser must refuse it.
+    const refusedBy = await new Promise((done) => {
+      addEventListener('securitypolicyviolation', (e) => done(e.effectiveDirective), { once: true });
+      fetch(echo).then(() => done(null), () => {});
+      setTimeout(() => done('nothing'), 4000);
+    });
+    return { said, tunnelReadyMs, asked, seen, times, refusedBy };
+  }, { echo: ECHO, rpc, board, runs: RUNS });
+  // The same question without the mixnet, from an empty page that has no such rules.
+  const bare = await browser.newContext().then((c) => c.newPage());
+  out.direct = await bare.evaluate(async ({ rpc, board, runs }) => {
+    const times = [];
+    for (let i = 0; i < runs; i++) {
+      const t = performance.now();
+      await fetch(rpc, { method: 'POST', headers: { 'content-type': 'application/json' }, body: board }).then((r) => r.text());
+      times.push(Math.round(performance.now() - t));
+    }
+    return times;
+  }, { rpc, board, runs: RUNS }).catch(() => []);
+  const [own, chainHost, zcashHost] = [address, rpc, lightServer].map((u) => new URL(u).host);
+  await browser.close();
+  // The browser's own log: every host that it opened a connection to while it was on our page.
+  const log = JSON.parse(fs.readFileSync(netLog, 'utf8'));
+  const start = log.constants.logEventTypes.URL_REQUEST_START_JOB;
+  const [hosts, gateways, emptyPage] = [{}, {}, {}];
+  for (const e of log.events) {
+    if (e.type !== start || !/^(https?|wss?):/.test(e.params?.url ?? '')) continue;
+    const { host, protocol } = new URL(e.params.url);
+    const list = String(e.params.initiator).startsWith('null') ? emptyPage : protocol === 'wss:' ? gateways : hosts;
+    list[host] = (list[host] ?? 0) + 1;
+  }
+  fs.rmSync(path.dirname(netLog), { recursive: true });
+  console.log(JSON.stringify({ ...out, own, chainHost, zcashHost, hosts, gateways, emptyPage }));
 }
 
-const mixnet = await startMixnet();
-console.log(`tunnel ready after ${mixnet.setupMs} ms`);
+async function report(net, address) {
+  loadEnv();
+  const cfg = networkOf(net);
+  if (/127\.0\.0\.1|localhost/.test(cfg.rpc)) throw new Error('the mixnet cannot reach a chain on this computer. Use bscTestnet.');
+  address ||= process.env.HATFUL_PUBLIC || 'http://localhost:4880';
+  const { chain, zcash, abis } = loadRound(net);
+  const lightServer = process.env.ZCASH_LIGHT_SERVER || LIGHT_SERVERS[zcash.network];
+  const face = new ethers.Interface(abis.hatful);
+  const board = { to: chain.hatful, data: face.encodeFunctionData('board') };
+  setTimeout(() => { console.error('gave up after 5 minutes'); process.exit(2); }, 300000).unref();
 
-// ---- the keeper's flows, through the mixnet ----
-const provider = new ethers.JsonRpcProvider(cfg.rpc, cfg.chainId, { staticNetwork: true });
-const deployed = fs.existsSync(root(`deployments/${net}.json`)) ? JSON.parse(fs.readFileSync(root(`deployments/${net}.json`), 'utf8')) : null;
-const flows = [
-  { name: 'ethers eth_blockNumber: the keeper reads the newest block', method: 'eth_blockNumber', params: [], run: () => provider.getBlockNumber() },
-  { name: 'ethers eth_getBalance: the poster checks its fee coins', method: 'eth_getBalance', params: [WATCHED, 'latest'], run: () => provider.getBalance(WATCHED) },
-  { name: 'ethers eth_gasPrice: the poster reads the fee price', method: 'eth_gasPrice', params: [], run: () => provider.send('eth_gasPrice', []) },
-];
-if (deployed) {
-  const abi = JSON.parse(fs.readFileSync(root('artifacts/contracts/Hatful.sol/Hatful.json'), 'utf8')).abi;
-  const hat = new ethers.Contract(deployed.hatful, abi, provider);
-  const data = hat.interface.encodeFunctionData('getCause', [1]);
-  flows.push({ name: 'ethers eth_call: the keeper reads a cause from the round contract', method: 'eth_call', params: [{ to: deployed.hatful, data }, 'latest'], run: () => hat.getCause(1) });
-} else {
-  flows.push({ name: 'ethers eth_getCode: the keeper looks for the round contract', method: 'eth_getCode', params: [WATCHED, 'latest'], run: () => provider.getCode(WATCHED) });
+  // The visitor's part runs beside this one.
+  const tell = JSON.stringify({ rpc: cfg.rpc, lightServer, board: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'eth_call', params: [board, 'latest'] }) });
+  const visitorPart = new Promise((done, fail) => {
+    const kid = spawn(process.execPath, [process.argv[1], '--visitor', address, tell], { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
+    let [text, trouble] = ['', ''];
+    kid.stdout.on('data', (d) => { text += d; });
+    kid.stderr.on('data', (d) => { trouble += d; });
+    kid.on('close', (code) => (code === 0 ? done(JSON.parse(text)) : fail(new Error('the visitor part failed: ' + trouble.slice(0, 600)))));
+  });
+  visitorPart.catch(() => {});
+
+  // ---- the keeper's kinds of calls, through the mixnet ----
+  const { startMixnet } = await import('../server/mixnet.mjs');
+  const mixnet = await startMixnet();
+  console.log(`tunnel ready after ${mixnet.setupMs} ms`);
+  const provider = new ethers.JsonRpcProvider(cfg.rpc, cfg.chainId, { staticNetwork: true }); // it uses the mixnet now
+  const [old] = await provider.getLogs({ address: chain.hatful, fromBlock: chain.fromBlock, toBlock: chain.fromBlock + 900 });
+  const sent = ethers.Transaction.from(await provider.getTransaction(old.transactionHash));
+  if (sent.hash !== old.transactionHash) throw new Error('the old transaction could not be put together again');
+  const light = (use) => (send) => use(new LightServer({ url: lightServer, fetch: send }));
+  const tip = await new LightServer({ url: lightServer, fetch: mixnet.mixFetch }).tip();
+  const known = fs.existsSync(root(`data/${net}/notes.json`)) ? JSON.parse(fs.readFileSync(root(`data/${net}/notes.json`), 'utf8')).notes.find((n) => n.gift) : null;
+  const flows = [
+    { what: 'BNB Chain: read the round contract', ask: chainAsk(cfg.rpc, 'eth_call', [board, 'latest']) },
+    { what: 'BNB Chain: read what happened in the round', ask: chainAsk(cfg.rpc, 'eth_getLogs', [{ address: chain.hatful, fromBlock: ethers.toQuantity(chain.fromBlock), toBlock: ethers.toQuantity(chain.fromBlock + 900) }]) },
+    { what: 'BNB Chain: send a signed transaction (one that the chain already has)', ask: chainAsk(cfg.rpc, 'eth_sendRawTransaction', [sent.serialized]) },
+    { what: 'Zcash: ask for the newest block', ask: light((s) => s.tip()) },
+    { what: 'Zcash: read 20 blocks', ask: light((s) => s.blocks(tip - 19, tip)) },
+    ...(known ? [{ what: 'Zcash: read one payment to a cause', ask: light((s) => s.transaction(known.txid)) }] : []),
+  ];
+  const times = async (send) => {
+    for (const f of flows) {
+      const list = [];
+      for (let i = 0; i < RUNS; i++) list.push(await timed(() => f.ask(send)));
+      f[send === mixnet.mixFetch ? 'mixnet' : 'direct'] = list;
+    }
+  };
+  await times(mixnet.mixFetch);
+  const keeperSeen = await addressFrom(mixnet.mixFetch);
+  const around = mixnet.bypasses(); // taken before anything is direct on purpose
+
+  // ---- the control: one direct call on purpose. The watch must see it. ----
+  mixnet.setPhase('control');
+  const chainHost = new URL(cfg.rpc).hostname;
+  await flows[0].ask(globalThis.fetch);
+  const caught = mixnet.connections.some((c) => c.phase === 'control' && c.host === chainHost);
+
+  // ---- the same calls direct, to compare ----
+  mixnet.setPhase('baseline');
+  await times(globalThis.fetch);
+  const real = await addressFrom(globalThis.fetch); // it is compared, and never written down
+  const seenBy = await visitorPart;
+
+  const kept = root(`data/${net}/flows.json`);
+  const record = fs.existsSync(kept) ? JSON.parse(fs.readFileSync(kept, 'utf8')) : null;
+  const life = record?.about === chain.hatful ? record : null;
+  const linkFile = root('docs/zcash-link-check.json');
+  const link = fs.existsSync(linkFile) ? JSON.parse(fs.readFileSync(linkFile, 'utf8')) : null;
+
+  const tunnel = {};
+  for (const c of mixnet.connections.filter((x) => x.phase === 'setup')) {
+    const name = /nymtech|nym\.com/.test(c.host) ? `${c.host}:${c.port}` : `the entry gateway (port ${c.port})`;
+    tunnel[name] = (tunnel[name] ?? 0) + 1;
+  }
+  const others = Object.keys(seenBy.hosts).filter((h) => h !== seenBy.own && !/(^|\.)nymtech\.net$/.test(h));
+  const data = {
+    made: new Date().toISOString(), network: net, round: chain.hatful, node: process.version, runs: RUNS, page: address,
+    keeper: {
+      tunnelReadyMs: mixnet.setupMs, tunnel, around: around.map((c) => `${c.host}:${c.port}`), controlCaught: caught,
+      echo: { mixnet: keeperSeen, differs: keeperSeen !== real }, flows: flows.map(({ what, mixnet: m, direct }) => ({ what, mixnet: m, direct })),
+    },
+    life: life && {
+      since: life.since, until: life.until, starts: life.starts.length, around: life.around,
+      flows: Object.values(life.flows).map((f) => ({ host: f.host, kind: f.kind, calls: f.calls, failed: f.failed, bytes: f.bytes, medianMs: median(f.ms) })),
+    },
+    visitor: {
+      said: seenBy.said, tunnelReadyMs: seenBy.tunnelReadyMs, asked: seenBy.asked, refusedBy: seenBy.refusedBy,
+      hosts: seenBy.hosts, gateways: seenBy.gateways, emptyPage: seenBy.emptyPage, reachedDirect: others.filter((h) => !BROWSERS_OWN[h]),
+      echo: { mixnet: seenBy.seen, differs: seenBy.seen !== real }, board: { mixnet: seenBy.times, direct: seenBy.direct },
+    },
+    houseWallet: link,
+  };
+  data.checks = {
+    'The keeper made no connection around the mixnet': around.length === 0 && !life?.around.length,
+    'The watch sees a direct call that is made on purpose': caught,
+    'An echo service sees another address for the keeper': data.keeper.echo.differs,
+    'An echo service sees another address for the visitor': data.visitor.echo.differs,
+    "The browser refuses a direct call from the page": seenBy.refusedBy === 'connect-src',
+    'The page reached no other host directly, by the browser\'s own network log': data.visitor.reachedDirect.length === 0
+      && Object.keys(seenBy.emptyPage).every((h) => h === new URL(cfg.rpc).host),
+    ...(link ? { 'The house wallet reaches Zcash through the mixnet, and not at all without it': link.addressDiffers === 'yes' && link.failsClosedWithoutProxy === 'yes' } : {}),
+  };
+  const good = Object.values(data.checks).every(Boolean);
+  fs.writeFileSync(root('docs/routing-report.json'), JSON.stringify(data, null, 1) + '\n');
+  fs.writeFileSync(root('docs/ROUTING-REPORT.md'), inWords(data, cfg, lightServer, good));
+  for (const [what, ok] of Object.entries(data.checks)) console.log(`${ok ? 'pass' : 'FAIL'}  ${what}`);
+  console.log(`docs/ROUTING-REPORT.md: ${good ? 'PASS' : 'FAIL'}`);
+  await mixnet.stop();
+  process.exit(good ? 0 : 1);
 }
 
-const firstCallMs = await timed(flows[0].run); // the first call to a host also pays for the name lookup and the TLS setup
-for (const f of flows) {
-  f.mixnet = [];
-  for (let i = 0; i < RUNS; i++) f.mixnet.push(await timed(f.run));
-  console.log(`${f.method} through the mixnet: ${f.mixnet.join(', ')} ms`);
-}
-
-// ---- source address, through the mixnet (still the app phase) ----
-let echo = null;
-let viaMixnet = null;
-for (const url of ECHO) {
-  try { viaMixnet = await sourceIp(mixnet.mixFetch, url); echo = url; break; } catch { /* try the next echo service */ }
-}
-const bypasses = mixnet.bypasses(); // taken before any request that is direct on purpose
-
-// ---- the control: one direct request on purpose. The watch must catch it. ----
-mixnet.setPhase('control');
-const rpcHost = new URL(cfg.rpc).hostname;
-const direct = (method, params) => fetch(cfg.rpc, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }), signal: AbortSignal.timeout(30000) }).then((r) => r.json());
-await direct('eth_chainId', []);
-const caught = mixnet.connections.some((c) => c.phase === 'control' && c.host === rpcHost);
-
-// ---- the direct baseline, for the latency table and the address check ----
-mixnet.setPhase('baseline');
-for (const f of flows) {
-  f.direct = [];
-  for (let i = 0; i < RUNS; i++) f.direct.push(await timed(() => direct(f.method, f.params)));
-}
-let directIp = null;
-if (echo) { try { directIp = await sourceIp(fetch, echo); } catch { /* stays unknown */ } }
-const differ = Boolean(viaMixnet && directIp && viaMixnet !== directIp);
-
-// The Zcash link is checked by scripts/zcash/nym-proxy-check.sh, inside Linux, where the wallet server runs.
-const zfile = root('docs/zcash-link-check.json');
-const zlink = fs.existsSync(zfile) ? JSON.parse(fs.readFileSync(zfile, 'utf8')) : null;
-
-// ---- write the report. This computer's own address is never written down. ----
-const hosts = {};
-for (const c of mixnet.connections.filter((x) => x.phase === 'setup')) hosts[`${c.host}:${c.port}`] = (hosts[`${c.host}:${c.port}`] || 0) + 1;
-const tunnelRows = Object.entries(hosts).map(([h, n]) => `| ${h.replace(/^[^.:]+(\.[^:]+:\d+)$/, (m, rest) => (/nymtech|nym\.com/.test(m) ? m : 'entry gateway' + rest.replace(/^\.[^:]+/, '')))} (setup) | ${n} |`);
-const pass = bypasses.length === 0 && caught && differ;
-const lines = [
-  `# Routing report: the Hatful keeper on ${cfg.label}`,
-  '',
-  `Made by \`node scripts/routing-report.mjs ${net}\` on ${new Date().toISOString().slice(0, 10)}. Node ${process.version}. The tunnel was ready after ${mixnet.setupMs} ms.`,
-  'The keeper is the program that counts gifts and posts the count on BNB Chain. This report covers its calls to BNB Chain. It only read: no transaction was sent.',
-  '',
-  '## 1. Outbound flows',
-  '',
-  '| Flow | Route | Reason for clearnet |',
-  '|---|---|---|',
-  ...flows.map((f) => `| ${f.name} | mixnet | |`),
-  `| The source address question to an echo service (${echo ?? 'none answered'}) | mixnet | |`,
-  '| The Nym topology service and the entry gateway | clearnet | The tunnel itself: the client must reach the mixnet first. The gateway sees this address, not the destinations. |',
-  '| The local wallet server that holds the public counting keys (127.0.0.1) | local | It never leaves this computer. |',
-  zlink ? `| The wallet server's link to the Zcash light server (\`${zlink.lightServer}\`), where it reads the gifts | mixnet | Through Nym's SOCKS proxy client. See part 5. |`
-    : '| The wallet server\'s own link to the Zcash light server | clearnet | It runs in another program. Start it with its proxy setting and run `scripts/zcash/nym-proxy-check.sh` to route it. |',
-  '| One direct request to the chain, on purpose | clearnet | The control for part 3. |',
-  '| The direct baseline for part 2 and part 4 | clearnet | Made on purpose, after the app\'s work, to compare. |',
-  '',
-  `## 2. Source address seen by an echo service (${echo ?? 'none answered'})`,
-  '',
-  '| Path | Address |',
-  '|---|---|',
-  `| Mixnet | ${viaMixnet ?? 'no answer'} |`,
-  `| Direct | ${directIp ? '203.0.113.7 (a stand in: the real address is not written down)' : 'no answer'} |`,
-  '',
-  `Result: ${differ ? 'PASS, the two addresses differ' : 'FAIL, the check could not show two different addresses'}`,
-  '',
-  '## 3. Bypass check',
-  '',
-  'Mechanism: the `net.client.socket` channel of Node.js. It reports every new TCP connection of this program. After the tunnel is up, a connection to any host that is not a tunnel host is a bypass.',
-  '',
-  '| Host | Connections |',
-  '|---|---|',
-  ...tunnelRows,
-  ...bypasses.map((c) => `| ${c.host}:${c.port} (app) | 1 |`),
-  '',
-  `Result: ${bypasses.length === 0 ? 'PASS, no new TCP connection to a host other than the tunnel hosts while the keeper did its work' : 'FAIL, direct connections to ' + [...new Set(bypasses.map((c) => c.host))].join(', ')}`,
-  `Control: one direct request to \`${rpcHost}\` was made on purpose after the work. The check ${caught ? 'caught it' : 'DID NOT catch it'}.`,
-  'Limits: the tunnel hosts are allowed after setup. Sockets that are used again, UDP and other threads do not show. The check finds a bypass, it does not stop it, so a run with a bypass fails.',
-  '',
-  `## 4. Latency (median of ${RUNS} runs)`,
-  '',
-  '| Flow | Mixnet ms | Direct ms |',
-  '|---|---|---|',
-  ...flows.map((f) => `| ${f.name} | ${median(f.mixnet)} | ${median(f.direct)} |`),
-  '',
-  `Tunnel setup: ${mixnet.setupMs} ms, once for each start of the program. The first call to the chain after setup took ${firstCallMs} ms.`,
-  '',
-  ...(zlink ? [
-    '## 5. The Zcash side: a hidden pool client that protects its network data',
+// ---- the report in words ----
+function inWords(d, cfg, lightServer, good) {
+  const [chainHost, zcashHost, own] = [cfg.rpc, lightServer, d.page].map((url) => new URL(url).host);
+  const code = (text) => '`' + text + '`'; // host names stand as code, so nobody reads them as words
+  const table = (head, rows) => ['', `| ${head.join(' | ')} |`, `|${head.map(() => '---').join('|')}|`, ...rows.map((r) => `| ${r.join(' | ')} |`), ''];
+  const MEANS = {
+    eth_call: 'read the contracts', eth_blockNumber: 'ask for the newest block', eth_getLogs: 'read what happened in the round',
+    eth_sendRawTransaction: 'send a transaction: post a count, make it final, give a pass', eth_getTransactionReceipt: 'wait for a transaction',
+    eth_getTransactionCount: 'number the next transaction', eth_estimateGas: 'work out the fee', eth_getBlockByNumber: 'read a block',
+    eth_getTransactionByHash: 'look for a transaction', eth_chainId: 'ask which chain it is', eth_gasPrice: 'ask for the fee price', eth_maxPriorityFeePerGas: 'ask for the fee price',
+    GetLatestBlock: 'ask for the newest Zcash block', GetBlockRange: 'read the new Zcash blocks', GetTransaction: 'read one payment to a cause',
+    '/keeper': 'bring the news to the public page and take its jobs',
+  };
+  const life = d.life;
+  const total = life?.flows.reduce((n, f) => n + f.calls, 0) ?? 0;
+  const failed = life?.flows.reduce((n, f) => n + f.failed, 0) ?? 0;
+  const when = (t) => t.slice(0, 16).replace('T', ' ') + ' UTC';
+  const n = (x) => x.toLocaleString('en');
+  const sec = (ms) => `${(ms / 1000).toFixed(1)} seconds`;
+  const blocks = d.keeper.flows.find((f) => f.what.includes('20 blocks'));
+  const hidden = '203.0.113.7 (a stand in: the real address is never written down)';
+  const ways = d.visitor.asked.filter((q) => q.mixnet);
+  return [
+    `# Routing report`,
     '',
-    `The keeper reads the gifts from a wallet server that holds only public counting keys. That wallet server is started with \`--proxy\`, so its link to the Zcash light server goes through Nym's SOCKS proxy client. Checked on ${zlink.date} with \`scripts/zcash/nym-proxy-check.sh\`.`,
+    `Who asks is as private as what is asked. This report shows where each call of Hatful goes on ${cfg.label}, and proves it from the outside.`,
     '',
-    '| Check | Result |',
-    '|---|---|',
-    `| Newest Zcash block through the mixnet, and direct | ${zlink.tipThroughMixnet} and ${zlink.tipDirect} |`,
-    `| Time for that question through the mixnet, and direct | ${zlink.throughMixnetMs} ms and ${zlink.directMs} ms |`,
-    `| Address an echo service saw through the proxy | ${zlink.echoThroughMixnet} (it differs from the direct address: ${zlink.addressDiffers}) |`,
-    `| With a proxy address where nothing listens, the wallet server fails and does not go direct | ${zlink.failsClosedWithoutProxy} |`,
+    `Made on ${when(d.made)} by \`node scripts/routing-report.mjs ${d.network}\`. [The numbers behind it](routing-report.json).`,
     '',
-  ] : []),
-  `Overall: ${pass ? 'PASS' : 'FAIL'}`,
-  '',
-];
-fs.writeFileSync(root('docs/ROUTING-REPORT.md'), lines.join('\n'));
-console.log(`\nsource address differs: ${differ} | bypasses: ${bypasses.length} | control caught: ${caught}`);
-console.log(`wrote docs/ROUTING-REPORT.md: ${pass ? 'PASS' : 'FAIL'}`);
-clearTimeout(guard);
-await mixnet.stop();
-process.exit(pass ? 0 : 1);
+    '## In short',
+    ...table(['Check', 'Result'], Object.entries(d.checks).map(([k, v]) => [k, v ? 'PASS' : 'FAIL'])),
+    ...(life ? [`The keeper has kept a record of every call since the round began: **${n(total)} calls through the Nym mixnet, ${life.around.length} around it.**`, ''] : []),
+    '## 1. Every flow and its route',
+    '',
+    'Three programs make calls.',
+    ...table(['Who asks', 'What', 'Where', 'Route', 'What the other side could learn without the mixnet'], [
+      ['Keeper', 'Read the round, post counts, make them final, give passes', code(chainHost), 'mixnet', 'Which network address runs the count, and which person it belongs to'],
+      ['Keeper', 'Read every new block, and each payment to a cause', code(zcashHost), 'mixnet', 'Which hidden payments belong to a cause. The question alone gives it away'],
+      ['Keeper', 'Bring the news to the public page, take its jobs', code(own), 'mixnet', 'Where the keeper runs'],
+      ["Visitor's browser", 'Is my gift counted? What has BNB Chain accepted?', code(chainHost), 'mixnet', 'That this person asks about this gift'],
+      ["Visitor's browser", 'Is this payment really on Zcash?', code(zcashHost), 'mixnet', 'The same, on the Zcash side'],
+      ["Visitor's browser", "Send the proof for a giver's pass", code(own), 'mixnet', 'Which network address belongs to the new pass'],
+      ['House wallet', 'Read blocks and send practice gifts', code(d.houseWallet?.lightServer ?? 'its Zcash server'), 'mixnet', 'Which network address sent a gift'],
+      ["Visitor's browser", 'Load the page, its news and the public block list', code(own), '**direct**', 'Only that somebody opened the page. See part 6'],
+      ['Keeper and browser', "The tunnel's own two connections", '`validator.nymtech.net` and an entry gateway', '**direct**', 'Only that somebody uses Nym. See part 6'],
+    ]),
+    ...(life ? [
+      "## 2. The keeper's own record",
+      '',
+      `From ${when(life.since)} to ${when(life.until)}, over ${life.starts} ${life.starts === 1 ? 'start' : 'starts'} of the program. ${failed ? `${n(failed)} of ${n(total)} calls failed and were asked again.` : 'No call failed.'}`,
+      ...table(['Host', 'Call', 'What for', 'Calls', 'Middle time'], life.flows.sort((a, b) => b.calls - a.calls).map((f) => [code(f.host), code(f.kind), MEANS[f.kind] ?? '', n(f.calls), f.medianMs === null ? '' : `${n(f.medianMs)} ms`])),
+      `Connections around the mixnet in all that time: **${life.around.length ? life.around.join(', ') : '0'}**.`,
+      '',
+    ] : []),
+    `## 3. The address, seen from outside`,
+    '',
+    `An echo service (${ECHO}) tells each caller which network address it sees.`,
+    ...table(['Who asks', 'Through the mixnet', 'Direct'], [
+      ['Keeper', d.keeper.echo.mixnet, hidden],
+      ["Visitor's browser", d.visitor.echo.mixnet, hidden],
+      ...(d.houseWallet ? [['House wallet (its proxy)', d.houseWallet.echoThroughMixnet, hidden]] : []),
+    ]),
+    `Result: ${d.keeper.echo.differs && d.visitor.echo.differs ? 'PASS. The echo service never saw our own address.' : 'FAIL'}`,
+    '',
+    '## 4. The bypass check',
+    '',
+    '**The keeper finds a bypass and stops.** Node.js reports every new connection of the program (the channel `net.client.socket`). After the tunnel is up, a connection to any other host is a bypass. The keeper looks for one before each pass. After one bypass it posts nothing more.',
+    ...table(['Connection of this check', 'Number'], [
+      ...Object.entries(d.keeper.tunnel).map(([h, c]) => [`${h.startsWith('the') ? h : code(h)}, the tunnel itself`, c]),
+      ['Any other host while the keeper did its work', d.keeper.around.length],
+      ['Control: one direct call on purpose', d.keeper.controlCaught ? 'found' : 'NOT found'],
+    ]),
+    '**The browser cannot make a bypass.** The rules of the page (`content-security-policy`) allow connections to the page itself and to the mixnet only. The browser enforces them, not our code.',
+    ...table(['What the browser reached, by its own network log', 'Requests'], [
+      [`${code(own)}, the page itself`, d.visitor.hosts[own] ?? 0],
+      ...Object.entries(d.visitor.hosts).filter(([h]) => /nymtech\.net$/.test(h)).map(([h, c]) => [`${code(h)}, the list of mixnet nodes`, c]),
+      ['A Nym entry gateway, the tunnel itself', Object.values(d.visitor.gateways).reduce((a, b) => a + b, 0)],
+      ...Object.entries(d.visitor.hosts).filter(([h]) => BROWSERS_OWN[h]).map(([h, c]) => [`${code(h)}. ${BROWSERS_OWN[h]}`, c]),
+      [code(chainHost), d.visitor.hosts[chainHost] ?? 0],
+      [code(zcashHost), d.visitor.hosts[zcashHost] ?? 0],
+      ['Control: one direct call from the page, on purpose', d.visitor.refusedBy === 'connect-src' ? 'refused by the browser' : 'NOT refused'],
+    ]),
+    `In the same visit the page asked ${ways.length} private ${ways.length === 1 ? 'question' : 'questions'} through the mixnet (${[...new Set(ways.map((q) => code(q.host)))].join(', ')}). It counted the whole round again. The direct comparison in part 5 came from an empty page, so it is not in this list.`,
+    '',
+    ...(d.houseWallet ? [
+      "**The house wallet fails closed.** It is a wallet server in its own right, so it goes through Nym's SOCKS proxy client. With a proxy address where nothing listens, it does not start to talk directly: " + (d.houseWallet.failsClosedWithoutProxy === 'yes' ? 'it stops.' : 'IT DID.') + ` Checked on ${d.houseWallet.date} with \`scripts/zcash/nym-proxy-check.sh\`.`,
+      '',
+    ] : []),
+    `## 5. Latency`,
+    '',
+    `The middle of ${d.runs} runs, in the same minute, from the same computer.`,
+    ...table(['Flow', 'Mixnet', 'Direct'], [
+      ...d.keeper.flows.map((f) => [`Keeper. ${f.what}`, `${n(median(f.mixnet))} ms`, `${n(median(f.direct))} ms`]),
+      ["Visitor's browser. BNB Chain: read the round contract", `${n(median(d.visitor.board.mixnet))} ms`, d.visitor.board.direct.length ? `${n(median(d.visitor.board.direct))} ms` : 'not measured'],
+      ...(d.houseWallet ? [['House wallet. Zcash: ask for the newest block (with its start)', `${n(d.houseWallet.throughMixnetMs)} ms`, `${n(d.houseWallet.directMs)} ms`]] : []),
+    ]),
+    `The tunnel opens once for each start: ${n(d.keeper.tunnelReadyMs)} ms for the keeper, ${n(d.visitor.tunnelReadyMs)} ms in the browser.`,
+    '',
+    `Nobody waits for the keeper: it counts beside a Zcash chain that makes a block about every 25 seconds. A visitor waits for the tunnel and for the first answer (${sec(ways[0]?.ms ?? 0)} here, because the connection opens inside the mixnet too). After that an answer takes about ${sec(median(d.visitor.board.mixnet))}.`,
+    '',
+    '## 6. What stays outside the mixnet, and why',
+    ...table(['Flow', 'Why it is direct'], [
+      ["The tunnel's own connections", 'The client must reach the mixnet first. The gateway sees who connects, not what is asked or where it goes.'],
+      ['The page, its news and the public block list', `Every visitor loads the same files, and the list holds every block of the round. So loading it says nothing about any gift. It is also the one big load: ${blocks ? `${sec(median(blocks.mixnet))} for 20 blocks through the mixnet, ${sec(median(blocks.direct))} direct (part 5), and a round has thousands of blocks` : 'a round has thousands of blocks'}.`],
+      ["The giver's own wallet", 'NoirWallet or any other Zcash wallet sends the gift by itself. Our page never sees that traffic, so it cannot route it. A giver can send it through NymVPN or Tor.'],
+      ['The house wallet server on 127.0.0.1', 'It never leaves this computer.'],
+      ['The comparison in parts 3 and 5, and the controls in part 4', 'Direct on purpose, after the work, to compare.'],
+    ]),
+    '## 7. Limits of these checks',
+    '',
+    '- The keeper check sees new connections. It does not see UDP, and not a tunnel connection that is used again.',
+    "- The browser check reads the browser's own log. A browser extension could still talk by itself.",
+    '- The mixnet hides who asks. It does not hide a transaction that is on BNB Chain: that is public by design.',
+    '',
+    `Overall: **${good ? 'PASS' : 'FAIL'}**`,
+    '',
+  ].join('\n');
+}

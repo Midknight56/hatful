@@ -186,7 +186,7 @@ async function onCard(c, job) {
 }
 
 const lockMatch = (c, amount) => onCard(c, async (say) => {
-  say('The house sponsor locks the match…');
+  say('The house sponsor locks the match on BNB Chain. This takes about half a minute…');
   await job('match', { cause: c.id, amount });
   open.match.delete(c.id);
   say(`The house sponsor locked ${amount} pZEC.`);
@@ -441,18 +441,24 @@ function openGive(c) {
   $('#give-address').hidden = true;
   $('#give-sizes').replaceChildren(...round.house.giftSizes.map((size, i) =>
     el('label', {}, el('input', { type: 'radio', name: 'size', value: size, checked: i === 0 }), `${size} ZEC`)));
-  const house = $('#give-house');
-  house.hidden = $('#give-house-hint').hidden = round.house.balance === null; // this server has no house wallet
-  house.disabled = !round.house.canGive;
-  house.textContent = round.house.canGive ? 'Drop a practice gift' : 'The house wallet gives again tomorrow';
+  drawHouse();
   $('#give').showModal();
+}
+let sending = false;
+/** The house wallet's button: it follows the news, also while the sheet is open. */
+function drawHouse() {
+  const house = $('#give-house');
+  const { gives } = round.house;
+  house.hidden = $('#give-house-hint').hidden = gives === 'never';
+  house.disabled = sending || gives !== 'now';
+  house.textContent = { now: 'Drop a practice gift', soon: 'The house wallet gives again in two minutes', tomorrow: 'The house wallet gives again tomorrow' }[gives] ?? '';
 }
 const pickedSize = () => $('#give-sizes input:checked').value;
 
-$('#give-house').addEventListener('click', async (e) => {
-  const button = e.currentTarget;
+$('#give-house').addEventListener('click', async () => {
   const out = $('#give-result');
-  button.disabled = true;
+  sending = true;
+  drawHouse();
   out.className = 'result';
   out.textContent = 'The house wallet builds a hidden payment…';
   try {
@@ -463,7 +469,8 @@ $('#give-house').addEventListener('click', async (e) => {
     out.className = 'result bad';
     out.textContent = err.message;
   }
-  button.disabled = !round.house.canGive;
+  sending = false;
+  drawHouse();
 });
 
 $('#give-noir').addEventListener('click', async (e) => {
@@ -529,6 +536,7 @@ async function load() {
     const got = await ask(`/api/round${round?.mark ? `?have=${round.mark}` : ''}`);
     round = got.same ? { ...round, ...got } : got;
     draw();
+    if ($('#give').open) drawHouse();
   } catch (e) {
     notice(`The page cannot reach its server: ${e.message}`);
   }

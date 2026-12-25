@@ -25,8 +25,13 @@ const log = (...a) => console.log(new Date().toISOString().slice(11, 19), ...a);
 let mixnet = null;
 if (process.env.HATFUL_MIXNET === '1') {
   if (/127\.0\.0\.1|localhost/.test(cfg.rpc)) throw new Error('the mixnet cannot reach a chain on this computer');
-  mixnet = await (await import('./mixnet.mjs')).startMixnet();
+  const { Flows, startMixnet } = await import('./mixnet.mjs');
+  mixnet = await startMixnet({ flows: new Flows(root(`data/${net}/flows.json`), chain.hatful) });
   log(`all calls go through the Nym mixnet (tunnel ready after ${mixnet.setupMs} ms)`);
+  setInterval(() => {
+    mixnet.flows.data.around = [...new Set(mixnet.bypasses().map((c) => c.host))];
+    mixnet.flows.save();
+  }, 30000);
 }
 const fetchOut = mixnet?.mixFetch ?? globalThis.fetch;
 const provider = providerOf(cfg);
@@ -85,9 +90,22 @@ const server = http.createServer(async (req, res) => {
 });
 
 await round.pass();
-setInterval(() => round.pass(), Number(process.env.PASS_SECONDS || 8) * 1000);
-if (process.env.HATFUL_PUBLIC) {
+setInterval(() => round.pass(), Number(process.env.PASS_SECONDS || (mixnet ? 15 : 8)) * 1000);
+// A tunnel can die. After ten minutes without one good pass this program ends, and whatever keeps
+// it running (see docs/RUN.md) starts it with a fresh one.
+if (mixnet) {
+  setInterval(() => {
+    if (Date.now() - round.goodAt < 600000) return;
+    log('no good pass for ten minutes. Stopping, so a fresh start can open a new tunnel.');
+    mixnet.flows.save();
+    process.exit(1);
+  }, 30000);
+}
+const publicPage = process.env.HATFUL_PUBLIC;
+if (publicPage && cfg.testKeys && !/^http:\/\/(localhost|127\.0\.0\.1)[:/]/.test(publicPage)) {
+  log('a test round stays on this computer: the public page gets nothing from it');
+} else if (publicPage) {
   const { PublicPage } = await import('./relay.mjs');
-  new PublicPage({ url: process.env.HATFUL_PUBLIC, key: process.env.HATFUL_PUBLIC_KEY, fetch: fetchOut, round, log }).start();
+  new PublicPage({ url: publicPage, key: process.env.HATFUL_PUBLIC_KEY, fetch: fetchOut, round, log }).start();
 }
 server.listen(PORT, '127.0.0.1', () => log(`Hatful is on http://localhost:${PORT} (round on ${net}, ${chain.causes.length} causes)${zcash.test ? ' TEST MODE: Zcash is invented here' : ''}`));

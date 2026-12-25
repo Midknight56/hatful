@@ -1,15 +1,62 @@
-// Sends this program's BNB Chain calls through the Nym mixnet, so the RPC provider cannot tie the
-// calls to this computer's network address. It also watches for any call that goes around it.
+// Sends this program's calls through the Nym mixnet, so nobody can tie them to this computer's
+// network address: not the BNB Chain node, not the Zcash light server, not the public page.
+// It also keeps two lists:
+//   - every call it carries: what it asked, whom, how long it took. The routing report reads this.
+//   - every connection that goes around it. One is enough to stop the keeper.
 //
 // The watch follows the method in Nym's own guide for a routing report: Node.js tells us about
 // every new TCP connection, and after the tunnel is up, a connection to any host that is not a
 // tunnel host is a bypass.
 import dc from 'node:diagnostics_channel';
+import fs from 'node:fs';
+import path from 'node:path';
 import { FetchRequest } from 'ethers';
 
 const LOCAL = new Set(['127.0.0.1', '::1', 'localhost']);
+const KEEP_TIMES = 400; // the newest times of each kind of call
 
-export async function startMixnet() {
+/** What a call does, in the words of its own protocol: the methods of a chain call, or the path. */
+export function kindsOf(url, body) {
+  const { pathname } = new URL(url);
+  const text = typeof body === 'string' ? body : body ? new TextDecoder().decode(body) : '';
+  if (/^\s*[[{]/.test(text)) {
+    try {
+      const calls = [JSON.parse(text)].flat();
+      if (calls[0]?.jsonrpc) return [...new Set(calls.map((c) => c.method))];
+    } catch { /* not a chain call */ }
+  }
+  return [pathname.includes('CompactTxStreamer') ? pathname.split('/').pop() : pathname];
+}
+
+/** The list of calls. It is kept in a file, so it holds the whole life of a round. */
+export class Flows {
+  constructor(file = null, about = '') {
+    const kept = file && fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : null;
+    this.file = file;
+    this.data = kept?.about === about ? kept : { about, since: new Date().toISOString(), starts: [], around: [], flows: {} };
+  }
+
+  note(url, kinds, ms, bytes, ok) {
+    const { host } = new URL(url);
+    for (const kind of kinds) {
+      const f = (this.data.flows[`${host} ${kind}`] ??= { host, kind, calls: 0, failed: 0, bytes: 0, ms: [] });
+      f.calls += 1;
+      if (!ok) { f.failed += 1; continue; }
+      f.bytes += bytes;
+      f.ms.push(ms);
+      if (f.ms.length > KEEP_TIMES) f.ms.shift();
+    }
+  }
+
+  save() {
+    if (!this.file) return;
+    this.data.until = new Date().toISOString();
+    fs.mkdirSync(path.dirname(this.file), { recursive: true });
+    fs.writeFileSync(this.file, JSON.stringify(this.data));
+  }
+}
+
+export async function startMixnet({ flows = new Flows(), timeout = 60000 } = {}) {
   const [major, minor] = process.versions.node.split('.').map(Number);
   const supported = major === 22 ? minor >= 17 : major === 24 ? minor >= 2 : major >= 25;
   if (!supported) throw new Error(`Node.js ${process.versions.node} does not report every connection. Use 22.17 or newer, or 24.2 or newer.`);
@@ -35,13 +82,35 @@ export async function startMixnet() {
   await mix.setupMixTunnel();
   const setupMs = Math.round(performance.now() - t0);
   phase = 'app';
+  flows.data.starts.push({ at: new Date().toISOString(), tunnelReadyMs: setupMs });
+
+  /** The mixnet's fetch. It notes each call, and it gives up on a call that got lost. */
+  const mixFetch = async (url, init = {}) => {
+    const kinds = kindsOf(url, init.body);
+    const started = performance.now();
+    const limit = AbortSignal.timeout(timeout);
+    try {
+      const res = await mix.mixFetch(url, { ...init, signal: init.signal ? AbortSignal.any([init.signal, limit]) : limit });
+      const body = await res.arrayBuffer();
+      flows.note(url, kinds, Math.round(performance.now() - started), body.byteLength, res.ok);
+      return new Response(res.status === 204 ? null : body, { status: res.status, statusText: res.statusText, headers: res.headers });
+    } catch (e) {
+      flows.note(url, kinds, 0, 0, false);
+      throw e;
+    }
+  };
+
   // From here on, every ethers provider in this program sends its requests through the tunnel.
-  FetchRequest.registerGetUrl(mix.mixGetUrl);
+  FetchRequest.registerGetUrl(async (req) => {
+    const res = await mixFetch(req.url, { method: req.method, headers: req.headers, body: req.body ?? undefined });
+    return { statusCode: res.status, statusMessage: res.statusText, headers: Object.fromEntries(res.headers), body: new Uint8Array(await res.arrayBuffer()) };
+  });
 
   const tunnelHosts = () => [...new Set(connections.filter((c) => c.phase === 'setup').map((c) => c.host))];
   return {
     setupMs,
-    mixFetch: mix.mixFetch,
+    mixFetch,
+    flows,
     connections,
     tunnelHosts,
     /** Name the phase of the work that follows: 'app', 'baseline' (direct on purpose) or 'control'. */

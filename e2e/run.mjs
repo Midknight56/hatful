@@ -2,6 +2,7 @@
 // network) and a hidden browser. Then it uses the page like a visitor does:
 //   the happy path, the bad paths, a cheater, and a measure of every button on six screen sizes.
 // Run: npm run e2e. The second play-through, e2e/count.mjs, uses real Zcash blocks.
+import fs from 'node:fs';
 import path from 'node:path';
 import { ethers } from 'ethers';
 import { OUT, SCREENS, asker, chainFor, check, errorsOf, measure, play, sameText, start, until } from './world.mjs';
@@ -11,7 +12,10 @@ const BASE = `http://localhost:${PORT}`;
 
 play(async (browser) => {
   const { cfg, provider, hat, pass } = await chainFor('test');
-  start('server', 'node server/server.mjs test', { HATFUL_TEST_ZCASH: '1', HATFUL_TEST_BLOCK_SECONDS: '2', PORT: String(PORT), PASS_SECONDS: '1' });
+  start('server', 'node server/server.mjs test', {
+    HATFUL_TEST_ZCASH: '1', HATFUL_TEST_BLOCK_SECONDS: '2', PORT: String(PORT), PASS_SECONDS: '1', HATFUL_MIXNET: '',
+    HATFUL_PUBLIC: 'https://hatful.example', HATFUL_PUBLIC_KEY: 'a test key', // a test must send nothing there
+  });
   await until('the server', () => fetch(BASE + '/api/round').then((r) => r.ok), 40);
   const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
   // A stand in for the visitor's own BNB Chain wallet. It sends every request to the test chain,
@@ -212,5 +216,10 @@ play(async (browser) => {
     await until('the history line', async () => (await page.locator('#events').textContent()).includes('A sponsor took back 0.005 pZEC that no gift unlocked for A well for a village.'));
     await page.locator('#cause-3').getByRole('button', { name: 'Take back unused match' }).click();
     await until('the plain refusal for a wallet that locked nothing', async () => (await page.locator('#cause-3 .result').textContent()).includes('This wallet locked no match for this cause.'), 30);
+  });
+  await check('a test round never goes to a real public page, even when its address is set', async () => {
+    const log = fs.readFileSync(path.join(OUT, 'server.log'), 'utf8');
+    sameText(log, 'a test round stays on this computer');
+    if (log.includes('public page:')) throw new Error('the server tried to reach the public page');
   });
 });

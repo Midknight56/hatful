@@ -105,7 +105,7 @@ export function fakeZcash({ causes, from, blockSeconds = Number(process.env.HATF
     blocks: () => null,
     payment: async () => null,
     house: {
-      balance: async () => balance,
+      money: async () => ({ ready: balance, all: balance }),
       sendHidden: async (to, amount, words) => {
         const txid = randomBytes(32).toString('hex');
         payments.get(causeOf[to]).push({ category: 'receive', txid, vout: 0, amount: Number(amount), memoStr: words });

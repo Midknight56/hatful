@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Gets Nym's SOCKS proxy client from its official release, checks it against the published hash,
-# and sets it up. With it, the look only counter reaches the Zcash light server through the Nym
-# mixnet, so that server cannot tie the counted causes to this computer's network address.
+# and sets it up. With it, the house wallet reaches the Zcash network through the Nym mixnet, so
+# nobody can tie the practice gifts it sends to this computer's network address.
 #   bash scripts/zcash/nym-proxy.sh setup <provider address>   once
 #   bash scripts/zcash/nym-proxy.sh run                        keeps running; listens on 127.0.0.1:1080
 # A provider is the Nym address of an exit gateway. Nym's API lists them.

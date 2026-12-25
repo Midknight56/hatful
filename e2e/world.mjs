@@ -59,9 +59,9 @@ function findBrowser() {
   }
   return null;
 }
-export function openBrowser() {
+export function openBrowser(more = []) {
   const exe = findBrowser();
-  return chromium.launch({ headless: true, args: ['--mute-audio'], ...(exe ? { executablePath: exe } : { channel: 'chrome' }) });
+  return chromium.launch({ headless: true, args: ['--mute-audio', ...more], ...(exe ? { executablePath: exe } : { channel: 'chrome' }) });
 }
 
 /** The errors of a page, but not the ones that a check asks for itself (`fine`). */
