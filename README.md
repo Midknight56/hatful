@@ -1,5 +1,7 @@
 # Hatful
 
+![The first screen of Hatful: paper gift slips with an empty From line fall into a hat, and a locked match follows them coin by coin](docs/pictures/first-screen.png)
+
 In 2026 the Tor Project ran a giving round for internet freedom projects. 580 people made 662 gifts, and sponsors added $174,536 on top. A public page showed every gift and the totals. People with Zcash had asked to give in private. But the page could only count gifts it could see, so the round had to take Zcash in the open. The fundraising director wrote on the Zcash forum that a public count of hidden gifts is possible, that it needs "significant engineering effort", and that the team had no capacity for it.
 
 Sources: [Tor Project, results of the round](https://blog.torproject.org/funding-internet-freedom-together/) and [the round's thread on the Zcash forum](https://forum.zcashcommunity.com/t/grant-proposal-using-zcash-in-an-internet-freedom-crowdfunding-campaign/55538).
@@ -19,6 +21,8 @@ Hatful is that page. It is for people who raise money for a cause, and it joins 
 ZEC stays native on Zcash. No bridge and no keeper holds anyone's coins.
 
 **Open it: https://hatful.pages.dev** You need no wallet. Press "Give", then "Drop a practice gift". A real hidden payment goes out on the Zcash practice network, and you can watch it until BNB Chain counts it.
+
+![Three causes of a round. Each card shows the ZEC given, the number of gifts, 0 names, the match on BNB Chain and the gift slips](docs/pictures/round.png)
 
 ## Judging criteria at a glance
 
