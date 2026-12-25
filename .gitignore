@@ -16,3 +16,4 @@ deployments/test.json
 deployments/rehearsal.json
 e2e/out/
 *.log
+counter/target/

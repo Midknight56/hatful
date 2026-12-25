@@ -6,7 +6,7 @@
 //   gifts    how many gifts arrived up to that block
 //   root     one fingerprint (a Merkle root) of all those gifts
 //
-// The same rules are in contracts/Hatful.sol. Change them in both places or in neither.
+// The same rules are in contracts/Hatful.sol and in counter/src/lib.rs. Change them everywhere or nowhere.
 import { AbiCoder, ZeroHash, concat, keccak256 } from 'ethers';
 
 const coder = AbiCoder.defaultAbiCoder();
@@ -73,8 +73,30 @@ export function merkleProof(leaves, leaf) {
   return proof;
 }
 
+/** Puts the gifts in the one order that everyone uses, and takes their fingerprint. */
+function finish(height, heldZat, gifts) {
+  const list = gifts.sort((a, b) => a.height - b.height || (a.txid < b.txid ? -1 : a.txid > b.txid ? 1 : a.index - b.index));
+  const leaves = list.map(giftLeaf);
+  return { height, heldZat, gifts: list.length, root: merkleRoot(leaves), list, leaves };
+}
+
 /**
- * Work out the count of one cause at one Zcash block.
+ * The count of one cause at one Zcash block, from the notes that its counting key opened.
+ * @param notes  what count/zcash.mjs found for this cause (gift, txid, index, zat, height, spentAt)
+ * @param height count everything that is in a block at or below this height
+ */
+export function countNotes(notes, height) {
+  const h = Number(height);
+  const inTime = notes.filter((n) => n.height <= h);
+  const held = inTime.reduce((sum, n) => (n.spentAt <= h ? sum : sum + BigInt(n.zat)), 0n);
+  const gifts = inTime.filter((n) => n.gift)
+    .map((n) => ({ txid: n.txid, index: n.index, zat: BigInt(n.zat), height: n.height, time: n.time ?? null, note: n.words ?? '' }));
+  return finish(h, held, gifts);
+}
+
+/**
+ * The same count, worked out from the payment list of a wallet server that holds the same key.
+ * It is the second opinion: another program, written by other people, reads the same chain.
  * @param entries the cause account's payments, in the shape the wallet server lists them
  *                (category 'receive' or 'send', amount, fee, blockheight, txid, vout, memoStr).
  * @param height  count everything that is in a block at or below this height.
@@ -82,16 +104,20 @@ export function merkleProof(leaves, leaf) {
 export function countAt(entries, height) {
   const h = Number(height);
   const inTime = entries.filter((e) => Number.isInteger(e.blockheight) && e.blockheight > 0 && e.blockheight <= h);
-  const gifts = new Map();
+  // What a cause pays to itself comes back to it. That is not a gift.
+  const own = new Set(inTime.filter((e) => e.category === 'send').map((e) => e.txid));
+  const seen = new Set();
   const feeSeen = new Set();
+  const gifts = [];
   let held = 0n;
   for (const e of inTime) {
     if (e.category === 'receive') {
       const id = e.txid + ':' + (e.vout ?? 0);
-      if (gifts.has(id)) continue;
+      if (seen.has(id)) continue;
+      seen.add(id);
       const zat = toZat(e.amount);
       held += zat;
-      gifts.set(id, { txid: e.txid, index: e.vout ?? 0, zat, height: e.blockheight, time: e.blocktime ?? null, note: e.memoStr ?? '' });
+      if (zat > 0n && !own.has(e.txid)) gifts.push({ txid: e.txid, index: e.vout ?? 0, zat, height: e.blockheight, time: e.blocktime ?? null, note: e.memoStr ?? '' });
     } else if (e.category === 'send') {
       // Money that left. The amount is negative. A payment to many people lists its fee once per
       // person, so the fee is taken once per transaction.
@@ -103,7 +129,5 @@ export function countAt(entries, height) {
     }
   }
   if (held < 0n) throw new Error('the list is not complete: more left the account than came in');
-  const list = [...gifts.values()].sort((a, b) => a.height - b.height || (a.txid < b.txid ? -1 : 1) || a.index - b.index);
-  const leaves = list.map(giftLeaf);
-  return { height: h, heldZat: held, gifts: list.length, root: merkleRoot(leaves), list, leaves };
+  return finish(h, held, gifts);
 }
