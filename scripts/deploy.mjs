@@ -4,7 +4,7 @@
 //   node scripts/deploy.mjs bscTestnet   the BNB practice network (needs practice BNB for fees)
 import fs from 'node:fs';
 import { ethers } from 'ethers';
-import { roles, networkOf, root } from '../server/config.mjs';
+import { roles, networkOf, root, providerOf } from '../server/config.mjs';
 import { loadEnv } from '../server/env.mjs';
 import { LIGHT_SERVERS, LightServer } from '../count/zcash.mjs';
 
@@ -12,7 +12,7 @@ loadEnv();
 
 const net = process.argv[2] || 'local';
 const cfg = networkOf(net);
-const provider = new ethers.JsonRpcProvider(cfg.rpc, cfg.chainId, { staticNetwork: true });
+const provider = providerOf(cfg);
 const r = roles(net, provider);
 const zcash = JSON.parse(fs.readFileSync(root('deployments/zcash-practice.json'), 'utf8'));
 const artifact = (name, dir = 'contracts/') => JSON.parse(fs.readFileSync(root(`artifacts/${dir}${name}.sol/${name}.json`), 'utf8'));
@@ -26,6 +26,16 @@ const signersFile = root('deployments/practice-signers.json');
 const signers = cfg.testKeys && net !== 'local' ? { cause2: ethers.computeAddress(new ethers.SigningKey(TEST_SIGNER_KEY).publicKey) }
   : fs.existsSync(signersFile) ? JSON.parse(fs.readFileSync(signersFile, 'utf8')) : {};
 const DAY = 24 * 3600;
+
+// The match token and the proof checker never change, so a new round uses those of the last round.
+const last = !cfg.testKeys && fs.existsSync(root(`deployments/${net}.json`)) ? JSON.parse(fs.readFileSync(root(`deployments/${net}.json`), 'utf8')) : {};
+async function deployOnce(name, before, dir) {
+  if (before && (await provider.getCode(before)) !== '0x') {
+    console.log(name, 'is already at', before);
+    return new ethers.Contract(before, artifact(name, dir).abi, r.organizer);
+  }
+  return deploy(name, [], dir);
+}
 
 async function deploy(name, args, dir) {
   const a = artifact(name, dir);
@@ -45,7 +55,7 @@ if (balance === 0n || balance < needs) {
   process.exit(1);
 }
 
-const token = await deploy('PracticeZec', []);
+const token = await deployOnce('PracticeZec', last.token);
 console.log('fee coins left:', ethers.formatEther(await provider.getBalance(r.organizer.address)));
 const now = (await provider.getBlock('latest')).timestamp;
 // The round counts from this Zcash block on. On a real network that is the newest block of today.
@@ -62,7 +72,7 @@ const hat = await deploy('Hatful', [
   r.counters.map((c) => c.address),
   2,
 ]);
-const checker = await deploy('SemaphoreVerifier', [], '@semaphore-protocol/contracts/base/');
+const checker = await deployOnce('SemaphoreVerifier', last.proofChecker, '@semaphore-protocol/contracts/base/');
 const pass = await deploy('GiverPass', [hat.target, checker.target]);
 const block = (await hat.deploymentTransaction().wait()).blockNumber;
 

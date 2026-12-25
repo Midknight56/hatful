@@ -9,7 +9,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { ethers } from 'ethers';
 import { loadEnv } from './env.mjs';
-import { loadRound, networkOf, roles, root } from './config.mjs';
+import { loadRound, networkOf, roles, root, providerOf } from './config.mjs';
 import { Round } from './round.mjs';
 import { fakeZcash, realZcash } from './zcash-source.mjs';
 import { headersFor } from './headers.mjs';
@@ -29,7 +29,7 @@ if (process.env.HATFUL_MIXNET === '1') {
   log(`all calls go through the Nym mixnet (tunnel ready after ${mixnet.setupMs} ms)`);
 }
 const fetchOut = mixnet?.mixFetch ?? globalThis.fetch;
-const provider = new ethers.JsonRpcProvider(cfg.rpc, cfg.chainId, { staticNetwork: true });
+const provider = providerOf(cfg);
 const causes = chain.causes.map((c) => ({ id: c.id, ...zcashFile.causes.find((z) => z.wallet === c.wallet) }));
 const zcash = process.env.HATFUL_TEST_ZCASH === '1' ? fakeZcash({ causes, from: chain.openHeight })
   : await realZcash({ network: zcashFile.network, from: chain.openHeight, causes, fetch: fetchOut, dataDir: root(`data/${net}`), depth: Number(process.env.HATFUL_DEPTH || 1) });

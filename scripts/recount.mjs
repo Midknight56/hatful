@@ -8,7 +8,7 @@
 import fs from 'node:fs';
 import { ethers } from 'ethers';
 import { loadEnv, need } from '../server/env.mjs';
-import { loadRound, networkOf, root } from '../server/config.mjs';
+import { loadRound, networkOf, root, providerOf } from '../server/config.mjs';
 import { countAt, fromZat, sameTally } from '../count/gifts.mjs';
 import { Book, LIGHT_SERVERS, LightServer, loadCounter } from '../count/zcash.mjs';
 import { Zecd, readSecret } from '../count/zecd.mjs';
@@ -17,7 +17,7 @@ loadEnv();
 const net = process.argv.slice(2).find((a) => !a.startsWith('--')) || 'bscTestnet';
 const cfg = networkOf(net);
 const { chain, zcash, abis } = loadRound(net);
-const provider = new ethers.JsonRpcProvider(cfg.rpc, cfg.chainId, { staticNetwork: true });
+const provider = providerOf(cfg);
 const board = await new ethers.Contract(chain.hatful, abis.hatful, provider).board();
 const causes = chain.causes.map((c) => ({ ...c, key: zcash.causes.find((z) => z.wallet === c.wallet).key }));
 
@@ -32,6 +32,7 @@ await book.readTo(tip);
 console.log(`Read ${book.read.blocks} blocks and tried ${book.read.actions} sealed notes in ${((Date.now() - t0) / 1000).toFixed(1)} seconds.\n`);
 
 let different = 0;
+const gifts = (n) => `${n} gift${Number(n) === 1 ? '' : 's'}`;
 const wrong = (text) => { different += 1; return text; };
 for (const c of causes) {
   const on = board.causes[c.id - 1];
@@ -44,11 +45,11 @@ for (const c of causes) {
   } else {
     const then = book.count(c.id, Number(on.lastHeight));
     const same = then.gifts === Number(on.gifts) && then.root === on.giftsRoot && then.passRoot === on.passRoot && then.heldZat <= on.peakHeld;
-    lines.push(`  at Zcash block ${on.lastHeight} I count ${then.gifts} gifts and ${fromZat(then.heldZat)} ZEC. BNB Chain accepted ${on.gifts} gifts, and its list has ${same ? 'the SAME fingerprint' : wrong('ANOTHER fingerprint')}.`);
+    lines.push(`  at Zcash block ${on.lastHeight} I count ${gifts(then.gifts)} and ${fromZat(then.heldZat)} ZEC. BNB Chain accepted ${gifts(on.gifts)}, and its list has ${same ? 'the SAME fingerprint' : wrong('ANOTHER fingerprint')}.`);
     lines.push(`  match paid: ${ethers.formatUnits(on.paid, 8 + String(board.unitsPerZat).length - 1)} of ${ethers.formatUnits(on.locked, 8 + String(board.unitsPerZat).length - 1)} pZEC`);
     if (on.paid / board.unitsPerZat > on.peakHeld) lines.push(wrong('  WRONG: more match was paid than the cause ever held'));
   }
-  lines.push(`  now, at block ${tip}: ${now.gifts} gifts, ${fromZat(now.heldZat)} ZEC held`);
+  lines.push(`  now, at block ${tip}: ${gifts(now.gifts)}, ${fromZat(now.heldZat)} ZEC held`);
   console.log(lines.join('\n') + '\n');
 }
 
@@ -68,9 +69,9 @@ if (process.argv.includes('--second')) {
   }
   const bad = rows.filter((r) => !r.same);
   different += bad.length;
-  for (const r of rows) console.log(`${r.same ? 'same     ' : 'DIFFERENT'}  block ${r.height}  ${r.cause}: ours ${r.ours.gifts} gifts and ${r.ours.zec} ZEC, theirs ${r.theirs.gifts} gifts and ${r.theirs.zec} ZEC`);
+  for (const r of rows) console.log(`${r.same ? 'same     ' : 'DIFFERENT'}  block ${r.height}  ${r.cause}: ours ${gifts(r.ours.gifts)} and ${r.ours.zec} ZEC, theirs ${gifts(r.theirs.gifts)} and ${r.theirs.zec} ZEC`);
   fs.writeFileSync(root('docs/second-opinion.json'), JSON.stringify({
-    what: 'The same counts from two programs that share no code: our counter (counter/) and zecd, the open source Zcash wallet server of Valar Group.',
+    what: 'The same counts from two programs: our counter (counter/) and zecd, the open source Zcash wallet server of Valar Group (github.com/valargroup/zecd). Other people wrote zecd. Both open the sealed notes with the Zcash project\'s own library (orchard). Everything else is separate: how they read blocks, how they keep the books, how they add up.',
     made: new Date().toISOString(), round: chain.hatful, network: cfg.label, blocks: [from, tip], compared: rows.length, same: rows.length - bad.length, different: bad.length, rows,
   }, null, 2) + '\n');
   console.log(`\n${rows.length - bad.length} of ${rows.length} counts are the same in both programs. Written to docs/second-opinion.json.\n`);

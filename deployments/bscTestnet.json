@@ -1,10 +1,13 @@
 {
   "network": "bscTestnet",
   "chainId": 97,
-  "hatful": "0xf5232140614353906A269Ec69245ed53a018ED88",
+  "hatful": "0x9c97B57Ff4d72cd38A49a52D2D89096b1E09BD5C",
   "token": "0x061Fdd60b44AfEFb0FbB99fEE97626B660C90Ae1",
-  "fromBlock": 149864741,
-  "deployedAt": "2026-12-22T00:31:37.223Z",
+  "pass": "0x5be55202450B9e3b70ECcD9DF2B28e7f19Cf1800",
+  "proofChecker": "0x4A4ACA74Ecf18d3B3ea2Cd9636E082C3691B9Ab8",
+  "openHeight": 4783991,
+  "fromBlock": 150584038,
+  "deployedAt": "2026-12-25T18:37:54.115Z",
   "causes": [
     {
       "id": 1,
@@ -17,6 +20,12 @@
       "name": "A well for a village",
       "wallet": "cause2",
       "payout": "0x301F47a22845fb59B8b3a0610A667263E3c12bB2"
+    },
+    {
+      "id": 3,
+      "name": "Food for street cats",
+      "wallet": "cause3",
+      "payout": "0x8c4330cf3b3457f08C4D7eE93F6D2E6Da54DeE75"
     }
   ]
 }

@@ -22,8 +22,10 @@ const NETWORKS = {
   bscTestnet: {
     rpc: process.env.BSC_TESTNET_RPC || 'https://bsc-testnet-rpc.publicnode.com', chainId: 97,
     challengeSeconds: 120, resolveSeconds: 3600, bond: '0.00001', explorer: 'https://testnet.bscscan.com', label: 'BNB Smart Chain Testnet', coin: 'tBNB',
-    // Fees for a whole practice round: about 0.0005 to put it on the chain, the rest for counts.
-    needsCoins: '0.0012',
+    // The lowest fee price that this chain takes (seen on 25 Dec 2026: 0.05 is mined at once, 0.03 is not).
+    feeGwei: '0.05',
+    // Putting a round on the chain takes about 11 million gas the first time, and 7 million after that.
+    needsCoins: '0.0006',
   },
 };
 
@@ -31,6 +33,16 @@ export function networkOf(name) {
   const n = NETWORKS[name];
   if (!n) throw new Error('unknown network: ' + name);
   return { name, ...n };
+}
+
+/** The way to a chain. Where a fee price is set, every transaction pays that price. */
+export function providerOf(cfg) {
+  const provider = new ethers.JsonRpcProvider(cfg.rpc, cfg.chainId, { staticNetwork: true });
+  if (cfg.feeGwei) {
+    const price = ethers.parseUnits(cfg.feeGwei, 'gwei');
+    provider.getFeeData = async () => new ethers.FeeData(price, null, null);
+  }
+  return provider;
 }
 
 const TEST_WORDS = 'test test test test test test test test test test test junk';

@@ -126,6 +126,22 @@ test('a cause that spends a gift holds less and keeps its gift count, in every w
   }
 });
 
+test('the counting key that a cause publishes shows only the counted part, and gives the same books', async () => {
+  const counter = await loadCounter(wasm);
+  const causes = real.causes.map((c) => ({ ...c, key: counter.countingKey(c.key) }));
+  for (const [i, c] of causes.entries()) {
+    assert.match(c.key, /^uviewtest1[0-9a-z]+$/);
+    assert.ok(c.key.length < real.causes[i].key.length / 2, `${c.key.length} of ${real.causes[i].key.length} letters`);
+    assert.equal(counter.countingKey(c.key), c.key); // there is nothing left to take away
+  }
+  const [small, full] = [await book({ causes }), await book()];
+  await small.readTo(real.to);
+  await full.readTo(real.to);
+  assert.equal(small.notes.length, 2);
+  assert.deepEqual(small.notes, full.notes);
+  assert.throws(() => counter.countingKey('uviewtest1qqqq'), /not a full viewing key/);
+});
+
 test('a wrong key, a broken block and a refused question say so in plain words', async () => {
   const counter = await loadCounter(wasm);
   assert.throws(() => counter.addKey('uviewtest1nothing'), /key/);

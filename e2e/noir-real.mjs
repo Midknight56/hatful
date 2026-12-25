@@ -6,6 +6,7 @@
 //   HATFUL_URL          the running page (default http://localhost:4880)
 // Usage:
 //   node e2e/noir-real.mjs gift [cause number] [gift size]     a hidden gift from the wallet, through the page
+//   node e2e/noir-real.mjs pass [cause number] [0x address]    the giver's pass for that gift, when it is counted
 //   node e2e/noir-real.mjs payout [cause number] [0x address]  the cause moves its payout by signing in the wallet
 import fs from 'node:fs';
 import path from 'node:path';
@@ -62,10 +63,14 @@ async function approve(step) {
     await pause(4000);
   }
   if (w.isClosed()) return console.log(`${step}: the wallet took the password and closed its window`);
-  const says = (await w.evaluate(() => document.body.innerText.replace(/\n+/g, ' / ')).catch(() => '(window closed)')).slice(0, 300);
-  console.log(`${step}: the wallet says: ${says}`);
+  const says = await w.evaluate(() => document.body.innerText.replace(/\n+/g, ' / ')).catch(() => '(window closed)');
+  console.log(`${step}: the wallet says: ${says.length > 420 ? says.slice(0, 160) + ' ... ' + says.slice(-240) : says}`);
   const btn = w.getByRole('button', { name: /^(connect|approve|confirm|allow|send|sign)/i }).last();
-  if (await btn.count().catch(() => 0)) await btn.click().catch(() => {});
+  if (await btn.count().catch(() => 0)) {
+    // A wallet that was closed for days reads the new blocks first. Its button waits until then.
+    for (let i = 0; i < 90 && !w.isClosed() && !(await btn.isEnabled().catch(() => false)); i++) await pause(1000);
+    await btn.click().catch((e) => console.log(`${step}: the button did not take the click: ${e.message.split('\n')[0]}`));
+  }
   await pause(2500);
 }
 
@@ -76,13 +81,15 @@ async function untilPageSays(result, done) {
     await approve(`wallet window ${i + 1}`);
     for (let j = 0; j < 12 && !done.test(await text()) && !ctx.pages().some(isWallet); j++) await pause(1000);
   }
-  for (let i = 0; i < 40 && !done.test(await text()); i++) await pause(1000);
+  for (let i = 0; i < 90 && !done.test(await text()); i++) await pause(1000);
   return text();
 }
 
+const round = async () => (await fetch(URL_ + '/api/round')).json();
 let code = 1;
 try {
   const page = await ctx.newPage();
+  page.on('crash', () => console.log('the page itself crashed'));
   page.setDefaultTimeout(15000);
   await page.goto(URL_, { waitUntil: 'load' });
   await page.waitForSelector('.cause');
@@ -102,63 +109,47 @@ try {
     if (!txid) throw new Error('the page did not show a payment number. It said: ' + said.slice(0, 200));
     console.log(`gift of ${size} to "${name}" sent from NoirWallet in ${seconds()} s. Payment number ${txid}`);
     let seen = null;
-    for (let i = 0; i < 90 && !seen; i++) {
-      const c = (await (await fetch(URL_ + '/api/round')).json()).causes.find((x) => x.id === cause);
-      if (c.seen.notInBlock.some((g) => g.txid === txid)) seen = 'seen, waiting for a Zcash block';
-      else if (c.seen.list.some((g) => g.txid === txid)) seen = 'in a Zcash block';
-      else await pause(1000);
+    for (let i = 0; i < 200 && !seen; i++) {
+      const c = (await round()).causes.find((x) => x.id === cause);
+      seen = c.seen.list.find((g) => g.txid === txid);
+      if (!seen) await pause(3000);
     }
-    if (!seen) throw new Error('the look only counter did not see the gift in 90 s');
-    console.log(`the look only counter has it: ${seen}, after ${seconds()} s`);
+    if (!seen) throw new Error('the gift was in no Zcash block after 10 minutes');
+    if (!/^hatful gift [0-9a-f]{64}$/.test(seen.note)) throw new Error('the note of the gift is: ' + seen.note);
+    console.log(`the keeper counted it in Zcash block ${seen.height}, after ${seconds()} s`);
     await page.locator('#give').getByRole('button', { name: 'Close' }).click().catch(() => {});
     await pause(4500);
     await page.screenshot({ path: 'e2e/out/noir-real-gift.png' });
+  } else if (mode === 'pass') {
+    // The secret of the gift is in this browser profile, from the run before.
+    const cause = Number(a1 || 2);
+    const to = a2 || '0x00000000000000000000000000000000000000B2';
+    const name = (await page.locator(`#cause-${cause} h2`).textContent()).trim();
+    const row = page.locator('#pass-list li').filter({ hasText: name }).filter({ has: page.getByRole('button', { name: "Get my giver's pass" }) }).first();
+    await row.waitFor({ timeout: 300000 }); // until the count with this gift is final on BNB Chain
+    console.log(`the page says: ${(await row.textContent()).replace(/\s+/g, ' ').slice(0, 160)}`);
+    await row.getByRole('textbox').fill(to);
+    await row.getByRole('button', { name: "Get my giver's pass" }).click();
+    const done = page.locator('#pass-list li').filter({ hasText: to });
+    await done.waitFor({ timeout: 180000 });
+    console.log(`after ${seconds()} s: ${(await done.first().textContent()).replace(/\s+/g, ' ').slice(0, 200)}`);
+    await page.locator('#passes').scrollIntoViewIfNeeded();
+    await page.screenshot({ path: 'e2e/out/noir-real-pass.png' });
   } else if (mode === 'payout') {
     const cause = Number(a1 || 1);
     const to = a2 || '0x00000000000000000000000000000000000000B2';
-    const before = (await (await fetch(URL_ + '/api/round')).json()).causes.find((x) => x.id === cause).chain.payout;
+    const before = (await round()).causes.find((x) => x.id === cause).chain.payout;
     await page.locator('#payout-cause').selectOption(String(cause));
     await page.locator('#payout-to').fill(to);
     await page.locator('#payout').getByRole('button', { name: 'Sign with NoirWallet' }).click();
     const said = await untilPageSays(page.locator('#payout-result'), /BNB Chain accepted|refused|not in this browser|did not sign/);
     if (!said.includes('BNB Chain accepted the signature')) throw new Error('the page said: ' + said.slice(0, 240));
-    const after = (await (await fetch(URL_ + '/api/round')).json()).causes.find((x) => x.id === cause).chain.payout;
+    const after = (await round()).causes.find((x) => x.id === cause).chain.payout;
     if (after.toLowerCase() !== to.toLowerCase()) throw new Error(`payout is ${after}, wanted ${to}`);
     console.log(`the contract accepted the real wallet's signature in ${seconds()} s. Payout moved from ${before} to ${after}`);
-    await page.locator('#check').scrollIntoViewIfNeeded();
+    await page.locator('#payout').scrollIntoViewIfNeeded();
     await pause(4500);
     await page.screenshot({ path: 'e2e/out/noir-real-payout.png' });
-  } else if (mode === 'chain-payout') {
-    // The same check on a real network. The text comes from the contract there, the real wallet
-    // signs it, and any key with fee coins carries the signed text to the chain.
-    const netName = a1 || 'bscTestnet';
-    const to = a2;
-    const { loadRound, networkOf, roles } = await import('../server/config.mjs');
-    const { ethers } = await import('ethers');
-    const cfg = networkOf(netName);
-    const { chain, hatfulAbi } = loadRound(netName);
-    const provider = new ethers.JsonRpcProvider(cfg.rpc, cfg.chainId, { staticNetwork: true });
-    const hat = new ethers.Contract(chain.hatful, hatfulAbi, provider);
-    const before = (await hat.getCause(1)).payout;
-    const text = await hat.payoutMessage(1, to);
-    let sig = null;
-    page.evaluate(async (line) => (await import('/vendor/wallet.js')).signText(line, 'testnet'), text)
-      .then((r) => { sig = r; }, (e) => { sig = { error: e.message }; });
-    for (let i = 0; i < 6 && !sig; i++) {
-      await approve(`wallet window ${i + 1}`);
-      for (let j = 0; j < 10 && !sig && !ctx.pages().some(isWallet); j++) await pause(1000);
-    }
-    for (let i = 0; i < 30 && !sig; i++) await pause(1000);
-    if (!sig || sig.error) throw new Error('the wallet gave no signature: ' + (sig ? sig.error : 'no answer'));
-    const signature = sig.signature.startsWith('0x') ? sig.signature : '0x' + sig.signature;
-    const carrier = roles(netName, provider).organizer;
-    const gas = await hat.connect(carrier).setPayoutWithZcashSignature.estimateGas(1, to, signature);
-    console.log(`the chain would accept this signature (free dry run, ${gas} gas)`);
-    const receipt = await (await hat.connect(carrier).setPayoutWithZcashSignature(1, to, signature)).wait();
-    const after = (await hat.getCause(1)).payout;
-    console.log(`on ${netName}: the contract accepted the real wallet's signature in ${seconds()} s. Transaction ${receipt.hash}`);
-    console.log(`payout moved from ${before} to ${after}`);
-    provider.destroy();
   } else {
     throw new Error('unknown mode: ' + mode);
   }

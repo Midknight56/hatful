@@ -2,12 +2,12 @@
 // transactions. Run it after the organizer got more coins. Usage: node scripts/share-fees.mjs bscTestnet
 import { ethers } from 'ethers';
 import { loadEnv } from '../server/env.mjs';
-import { networkOf, roles } from '../server/config.mjs';
+import { networkOf, roles, providerOf } from '../server/config.mjs';
 
 loadEnv();
 const net = process.argv[2] || 'bscTestnet';
 const cfg = networkOf(net);
-const provider = new ethers.JsonRpcProvider(cfg.rpc, cfg.chainId, { staticNetwork: true });
+const provider = providerOf(cfg);
 const r = roles(net, provider);
 const have = await provider.getBalance(r.organizer.address);
 if (have < ethers.parseEther('0.0002')) {

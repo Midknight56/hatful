@@ -66,6 +66,8 @@ export async function loadCounter(wasm) {
   return {
     start: (linked) => c.start(linked ? 1 : 0),
     addKey: (key) => Number(new TextDecoder().decode(withBytes(new TextEncoder().encode(key), (at, n) => c.add_key(at, n)))),
+    /** The one part of a wallet's full viewing key that a cause publishes. It shows only what is counted. */
+    countingKey: (full) => new TextDecoder().decode(withBytes(new TextEncoder().encode(full), (at, n) => c.narrow_key(at, n))),
     watch: (key, mark) => void withBytes(fromHex(mark), (at, n) => c.watch(key, at, n)),
     known: (found) => void withBytes(new TextEncoder().encode(found.map((f) => `${f.txid} ${f.pool} ${f.index} ${f.key}`).join('\n')), (at, n) => c.known(at, n)),
     scan: (body) => json(withBytes(body, (at, n) => c.scan(at, n))),

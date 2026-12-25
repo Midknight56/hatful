@@ -22,7 +22,7 @@ use orchard::keys::{FullViewingKey, PreparedIncomingViewingKey, Scope};
 use orchard::note::{ExtractedNoteCommitment, Nullifier};
 use orchard::note_encryption::{CompactAction, IronwoodDomain, NoteBytesData, OrchardDomain, ENC_CIPHERTEXT_SIZE};
 use orchard::Note;
-use zcash_address::unified::{Container, Encoding, Fvk, Ufvk};
+use zcash_address::unified::{Container, Encoding, Fvk, Ufvk, Uitem};
 use zcash_note_encryption::{batch, try_compact_note_decryption, try_note_decryption, BatchDomain, Domain, EphemeralKeyBytes, ShieldedOutput};
 
 /// Size of one action as it is kept in the result: nullifier, commitment, one time key, and the
@@ -101,6 +101,18 @@ pub struct Scan {
     pub hash: String,
     pub found: Vec<Found>,
     pub spent: Vec<Spent>,
+}
+
+/// A wallet's full viewing key often shows more than a giving round needs: the old hidden pool and
+/// the open addresses too. This keeps only the part that the count uses, as a key of its own. So a
+/// cause publishes nothing else.
+pub fn counting_key(text: &str) -> Result<String, String> {
+    let (network, revision, key) = Ufvk::decode(text.trim()).map_err(|e| format!("that is not a full viewing key: {e}"))?;
+    let part: Vec<_> = key.items().into_iter().filter(|item| matches!(item, Fvk::Orchard(_))).map(Uitem::Data).collect();
+    if part.is_empty() {
+        return Err("this key cannot open the hidden pools that gifts use".into());
+    }
+    Ok(Ufvk::try_from_items(revision, part).map_err(|e| format!("the key could not be made: {e}"))?.encode(&network))
 }
 
 // ---- reading the light server's answer ----------------------------------------------------------
@@ -608,6 +620,13 @@ pub extern "C" fn start(linked: i32) {
 pub unsafe extern "C" fn add_key(at: *const u8, len: usize) -> i32 {
     let text = String::from_utf8_lossy(given(at, len)).into_owned();
     say(COUNTER.with(|c| c.borrow_mut().add_key(&text)).map(|n| n.to_string().into_bytes()))
+}
+
+/// # Safety
+/// See `given`. The bytes are the text of a wallet's full viewing key. The answer is the counting key.
+#[no_mangle]
+pub unsafe extern "C" fn narrow_key(at: *const u8, len: usize) -> i32 {
+    say(counting_key(&String::from_utf8_lossy(given(at, len))).map(String::into_bytes))
 }
 
 /// # Safety

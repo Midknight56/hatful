@@ -1,13 +1,17 @@
 #!/usr/bin/env bash
 # Makes the Zcash side of a practice round, on the Zcash practice network (coins with no value):
-#   - three cause accounts, each with its own wallet (the secret words stay in a private file),
-#   - one look-only counter that holds ONLY the causes' public counting keys. It cannot spend.
-# It prints one line of JSON with the public parts (names, counting keys, addresses).
+# three cause accounts, each with its own wallet. The secret words stay in a private file.
+# It prints one line of JSON with the public parts (names, viewing keys, addresses). Give that line
+# to scripts/counting-key.mjs, which keeps only the part of each key that is counted.
 # Run it inside Linux (WSL). It needs zecd, the open source Zcash wallet server.
+#   setup-practice-round.sh          the three causes
+#   setup-practice-round.sh second   also a wallet server that can only look. It gives the second
+#                                    opinion for: node scripts/recount.mjs <network> --second
 set -euo pipefail
 D="${HATFUL_ZECD_DIR:-$HOME/bnb-practice/zecd}"
 Z="${HATFUL_ZECD_BIN:-$D/zecd-0.12.0-rc4-linux-amd64/zecd}"
 PORT="${HATFUL_COUNTER_PORT:-18900}"
+SECOND="${1:-}"
 cd "$D"
 CAUSES="$D/causes"
 COUNTER="$D/counter"
@@ -39,8 +43,10 @@ counter_conf() { # file
 }
 
 [ -f "$CAUSES/rpc.password" ] || (umask 077; head -c 24 /dev/urandom | base64 | tr -d '/+=\n' > "$CAUSES/rpc.password")
-[ -f "$COUNTER/rpc.password" ] || (umask 077; head -c 24 /dev/urandom | base64 | tr -d '/+=\n' > "$COUNTER/rpc.password")
-counter_conf counter.toml
+if [ "$SECOND" = second ]; then
+  [ -f "$COUNTER/rpc.password" ] || (umask 077; head -c 24 /dev/urandom | base64 | tr -d '/+=\n' > "$COUNTER/rpc.password")
+  counter_conf counter.toml
+fi
 
 BIRTHDAY=$("$Z" --conf zecd.toml chain-info 2>/dev/null | awk '/^birthday for new/ {print $4}')
 [ -n "$BIRTHDAY" ] || { echo "cannot reach the Zcash practice network" >&2; exit 1; }
@@ -58,9 +64,9 @@ for n in $NAMES; do
   KEY=$("$Z" --conf "$CAUSES/$n.toml" export-ufvk 2>/dev/null | grep -oE 'uviewtest1[0-9a-z]+' | head -1)
   ADDR=$("$Z" --conf "$CAUSES/$n.toml" derive-address --ufvk "$KEY" 2>/dev/null | grep -oE 'utest1[0-9a-z]+' | head -1)
   [ -n "$KEY" ] && [ -n "$ADDR" ] || { echo "no key or address for $n" >&2; exit 1; }
-  if [ ! -d "$COUNTER/$n" ]; then
+  if [ "$SECOND" = second ] && [ ! -d "$COUNTER/$n" ]; then
     "$Z" --conf counter.toml init --wallet "$n" --ufvk "$KEY" --birthday "$BIRTHDAY" > "$COUNTER/$n.init.log" 2>&1 || { echo "could not make the look-only wallet $n" >&2; exit 1; }
   fi
   OUT="$OUT{\"wallet\":\"$n\",\"key\":\"$KEY\",\"address\":\"$ADDR\"},"
 done
-echo "{\"network\":\"test\",\"counterPort\":$PORT,\"birthday\":$BIRTHDAY,\"causes\":${OUT%,}]}"
+echo "{\"network\":\"test\",\"birthday\":$BIRTHDAY,\"causes\":${OUT%,}]}"
