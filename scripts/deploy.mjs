@@ -14,7 +14,7 @@ const cfg = networkOf(net);
 const provider = new ethers.JsonRpcProvider(cfg.rpc, cfg.chainId, { staticNetwork: true });
 const r = roles(net, provider);
 const zcash = JSON.parse(fs.readFileSync(root('deployments/zcash-practice.json'), 'utf8'));
-const artifact = (name, dir = '') => JSON.parse(fs.readFileSync(root(`artifacts/contracts/${dir}${name}.sol/${name}.json`), 'utf8'));
+const artifact = (name, dir = 'contracts/') => JSON.parse(fs.readFileSync(root(`artifacts/${dir}${name}.sol/${name}.json`), 'utf8'));
 
 const NAMES = ['Books for a school', 'A well for a village', 'Food for street cats'];
 // The address form of each cause's Zcash wallet signing key. With it, a cause can move its payout
@@ -26,8 +26,8 @@ const signers = net === 'test' ? { cause2: ethers.computeAddress(new ethers.Sign
   : fs.existsSync(signersFile) ? JSON.parse(fs.readFileSync(signersFile, 'utf8')) : {};
 const DAY = 24 * 3600;
 
-async function deploy(name, args) {
-  const a = artifact(name);
+async function deploy(name, args, dir) {
+  const a = artifact(name, dir);
   const c = await new ethers.ContractFactory(a.abi, a.bytecode, r.organizer).deploy(...args);
   await c.waitForDeployment();
   console.log(name, 'at', c.target);
@@ -57,7 +57,9 @@ const hat = await deploy('Hatful', [
   r.counters.map((c) => c.address),
   2,
 ]);
-const block = await provider.getBlockNumber();
+const checker = await deploy('SemaphoreVerifier', [], '@semaphore-protocol/contracts/base/');
+const pass = await deploy('GiverPass', [hat.target, checker.target]);
+const block = (await hat.deploymentTransaction().wait()).blockNumber;
 
 const causes = [];
 for (let i = 0; i < Math.min(zcash.causes.length, causeLimit); i++) {
@@ -78,7 +80,7 @@ if (net !== 'local' && net !== 'test') {
   }
 }
 
-const out = { network: net, chainId: cfg.chainId, hatful: hat.target, token: token.target, fromBlock: block, deployedAt: new Date().toISOString(), causes };
+const out = { network: net, chainId: cfg.chainId, hatful: hat.target, token: token.target, pass: pass.target, proofChecker: checker.target, fromBlock: block, deployedAt: new Date().toISOString(), causes };
 fs.mkdirSync(root('deployments'), { recursive: true });
 fs.writeFileSync(root(`deployments/${net}.json`), JSON.stringify(out, null, 2) + '\n');
 console.log('wrote deployments/' + net + '.json with', causes.length, 'causes');

@@ -5,128 +5,123 @@
 //   - sign as the counters when a challenge must be settled (in a practice round we hold their keys),
 //   - make a count final when the challenge time is over.
 // It holds no key that can spend a gift.
-import { countAt } from '../count/gifts.mjs';
+import { sameTally, tallyOf } from '../count/gifts.mjs';
 
 const COUNT_TYPES = { Count: [
   { name: 'causeId', type: 'uint32' }, { name: 'height', type: 'uint64' }, { name: 'heldZat', type: 'uint64' },
-  { name: 'gifts', type: 'uint32' }, { name: 'root', type: 'bytes32' },
+  { name: 'gifts', type: 'uint32' }, { name: 'root', type: 'bytes32' }, { name: 'passRoot', type: 'bytes32' },
 ] };
 const REJECT_TYPES = { Reject: [{ name: 'postId', type: 'uint64' }] };
 const STATUS = ['none', 'waiting', 'challenged', 'final', 'rejected', 'void'];
 
 export class Keeper {
   /**
-   * @param hat          the Hatful contract, connected to a provider
-   * @param poster       signer that posts, challenges and finalizes (it pays the bond and the fees)
-   * @param counters     signers of the named counters (two are enough)
-   * @param causes       [{ id, wallet, name }]
-   * @param readPayments async (wallet) => the cause account's payments, as the wallet server lists them
-   * @param readTip      async () => newest Zcash block the counter has seen
-   * @param minDepth     how deep a block must be before its gifts are counted (1 = the newest block)
+   * @param hat      the Hatful contract, connected to a provider
+   * @param poster   signer that posts, challenges and finalizes (it pays the bond and the fees)
+   * @param counters signers of the named counters (two are enough)
+   * @param causes   [{ id, name }]
+   * @param zcash    where the counts come from (see server/zcash-source.mjs)
    */
-  constructor({ hat, poster, counters, causes, readPayments, readTip, minDepth = 1, clock = () => Math.floor(Date.now() / 1000), log = () => {} }) {
-    Object.assign(this, { hat, poster, counters, causes, readPayments, readTip, minDepth, clock, log });
+  constructor({ hat, poster, counters, causes, zcash, clock = () => Math.floor(Date.now() / 1000), log = () => {} }) {
+    Object.assign(this, { hat, poster, counters, causes, zcash, clock, log });
     this.write = hat.connect(poster);
-    this.state = { tip: 0, causes: [], updatedAt: 0 };
-    this.fixed = null;
-  }
-
-  async rules() {
-    if (!this.fixed) {
-      const [bond, window, closeHeight, postDeadline, chain] = await Promise.all([
-        this.hat.bond(), this.hat.challengeWindow(), this.hat.closeHeight(), this.hat.postDeadline(), this.hat.runner.provider.getNetwork(),
-      ]);
-      this.fixed = {
-        bond, window: Number(window), closeHeight: Number(closeHeight), postDeadline: Number(postDeadline),
-        domain: { name: 'Hatful', version: '1', chainId: chain.chainId, verifyingContract: await this.hat.getAddress() },
-      };
-    }
-    return this.fixed;
+    this.state = { tip: 0, rules: null, causes: [], updatedAt: 0 };
   }
 
   async sign(types, value) {
-    const { domain } = await this.rules();
+    this.domain ??= {
+      name: 'Hatful', version: '2', chainId: (await this.hat.runner.provider.getNetwork()).chainId, verifyingContract: await this.hat.getAddress(),
+    };
     const pairs = [];
-    for (const c of this.counters.slice(0, 2)) pairs.push({ address: c.address, sig: await c.signTypedData(domain, types, value) });
+    for (const c of this.counters.slice(0, 2)) pairs.push({ address: c.address, sig: await c.signTypedData(this.domain, types, value) });
     return pairs.sort((a, b) => (BigInt(a.address) < BigInt(b.address) ? -1 : 1)).map((p) => p.sig);
   }
 
   /** One pass over every cause. Returns what it did, in plain words. */
   async tick() {
-    const rules = await this.rules();
-    const tip = Number(await this.readTip());
+    const tip = await this.zcash.refresh();
+    let board = await this.hat.board();
     const now = this.clock();
     const did = [];
-    const view = [];
     for (const cause of this.causes) {
-      const payments = await this.readPayments(cause.wallet);
-      const safe = Math.min(tip - (this.minDepth - 1), rules.closeHeight);
-      const mine = countAt(payments, safe);
-      let on = await this.hat.getCause(cause.id);
-      const act = async (what, send) => {
-        try {
-          const tx = await send();
-          const receipt = await tx.wait();
-          did.push({ cause: cause.id, what, tx: receipt.hash });
-          this.log(`cause ${cause.id}: ${what} (${receipt.hash})`);
-          on = await this.hat.getCause(cause.id);
-        } catch (e) {
-          // A send that failed has still moved the signer's own count of its transactions. Read it again from the chain.
-          this.poster.reset?.();
-          this.log(`cause ${cause.id}: could not ${what}: ${e.shortMessage || e.message}`);
-        }
-      };
-
-      if (on.waitingPost !== 0n) {
-        const id = on.waitingPost;
-        const p = await this.hat.getPost(id);
-        const height = Number(p.height);
-        const future = height > tip;
-        const truth = future ? null : countAt(payments, height);
-        const wrong = future || truth.heldZat !== p.heldZat || truth.gifts !== Number(p.gifts) || truth.root !== p.root;
-        const status = STATUS[Number(p.status)];
-        if (status === 'waiting' && wrong && now < Number(p.postedAt) + rules.window) {
-          await act('challenge a count that does not match', () => this.write.challenge(id, { value: rules.bond }));
-        } else if (status === 'waiting' && !wrong && now >= Number(p.postedAt) + rules.window) {
-          await act('make the count final', () => this.write.finalize(id));
-        } else if (status === 'challenged' && future) {
-          const sigs = await this.sign(REJECT_TYPES, { postId: id });
-          await act('throw out a count for a block that does not exist', () => this.write.resolveInvalid(id, sigs));
-        } else if (status === 'challenged') {
-          const sigs = await this.sign(COUNT_TYPES, { causeId: cause.id, height, heldZat: truth.heldZat, gifts: truth.gifts, root: truth.root });
-          await act('settle the challenge with the counters\' count', () => this.write.resolve(id, truth.heldZat, truth.gifts, truth.root, sigs));
-        }
-      } else if (
-        mine.height > Number(on.lastHeight) && now <= rules.postDeadline &&
-        (mine.root !== on.giftsRoot || mine.heldZat > on.peakHeld)
-      ) {
-        await act(`post a count: ${mine.gifts} gifts, ${mine.heldZat} zatoshi held at block ${mine.height}`,
-          () => this.write.postCount(cause.id, mine.height, mine.heldZat, mine.gifts, mine.root, { value: rules.bond }));
+      const job = await this.nextJob(cause.id, board, tip, now);
+      if (!job) continue;
+      try {
+        const receipt = await (await job.send()).wait();
+        did.push({ cause: cause.id, what: job.what, tx: receipt.hash });
+        this.log(`cause ${cause.id}: ${job.what} (${receipt.hash})`);
+      } catch (e) {
+        // A send that failed has still moved the signer's own count of its transactions. Read it again from the chain.
+        this.poster.reset?.();
+        this.log(`cause ${cause.id}: could not ${job.what}: ${e.shortMessage || e.message}`);
       }
+    }
+    if (did.length) board = await this.hat.board();
+    this.state = this.view(board, tip, now);
+    return did;
+  }
 
-      const waitingPost = on.waitingPost === 0n ? null : await this.hat.getPost(on.waitingPost);
-      view.push({
-        id: cause.id, name: cause.name, wallet: cause.wallet,
-        // What the counter sees on Zcash right now.
+  /** The one thing to do now for a cause, or null. */
+  async nextJob(causeId, board, tip, now) {
+    const on = board.causes[causeId - 1];
+    const post = board.open[causeId - 1];
+    const id = on.waitingPost;
+    const status = STATUS[Number(post.status)];
+    if (id === 0n) {
+      const mine = tallyOf(this.zcash.count(causeId, Math.min(tip, Number(board.closeHeight))));
+      const news = mine.root !== on.giftsRoot || mine.heldZat > on.peakHeld;
+      if (!news || mine.height <= Number(on.lastHeight) || now > Number(board.postDeadline)) return null;
+      return {
+        what: `post a count: ${mine.gifts} gifts, ${mine.heldZat} zatoshi held at block ${mine.height}`,
+        send: () => this.write.postCount(causeId, mine, { value: board.bond }),
+      };
+    }
+    const height = Number(post.tally.height);
+    const truth = height > tip ? null : tallyOf(this.zcash.count(causeId, height)); // null: that block does not exist yet
+    const right = truth !== null && sameTally(truth, post.tally);
+    const open = now < Number(post.postedAt + board.challengeWindow);
+    if (status === 'waiting' && open && !right) {
+      return { what: 'challenge a count that does not match', send: () => this.write.challenge(id, { value: board.bond }) };
+    }
+    if (status === 'waiting' && !open && right) return { what: 'make the count final', send: () => this.write.finalize(id) };
+    if (status === 'challenged' && !truth) {
+      const sigs = await this.sign(REJECT_TYPES, { postId: id });
+      return { what: 'throw out a count for a block that does not exist', send: () => this.write.resolveInvalid(id, sigs) };
+    }
+    if (status === 'challenged') {
+      const sigs = await this.sign(COUNT_TYPES, { causeId, ...truth });
+      return { what: "settle the challenge with the counters' count", send: () => this.write.resolve(id, truth, sigs) };
+    }
+    return null;
+  }
+
+  /** The round as the page shows it: what the counter sees on Zcash, and what BNB Chain has accepted. */
+  view(board, tip, now) {
+    const causes = this.causes.map((cause) => {
+      const on = board.causes[cause.id - 1];
+      const post = board.open[cause.id - 1];
+      const mine = this.zcash.count(cause.id, Math.min(tip, Number(board.closeHeight)));
+      return {
+        id: cause.id, name: cause.name,
         seen: {
-          height: mine.height, gifts: mine.gifts, heldZat: mine.heldZat.toString(), root: mine.root,
-          notInBlock: payments.filter((e) => e.category === 'receive' && !(e.blockheight > 0)).map((e) => ({ txid: e.txid, index: e.vout ?? 0, amount: e.amount })),
-          list: mine.list.map((g) => ({ txid: g.txid, index: g.index, zat: g.zat.toString(), height: g.height, time: g.time, onBnb: g.height <= Number(on.lastHeight) })),
+          height: mine.height, gifts: mine.gifts, heldZat: String(mine.heldZat), root: mine.root, passRoot: mine.passRoot,
+          waiting: this.zcash.waiting(cause.id).map(({ txid, amount }) => ({ txid, amount })),
+          list: mine.list.map((g) => ({ txid: g.txid, index: g.index, zat: String(g.zat), height: g.height, time: g.time, note: g.note })),
         },
-        // What BNB Chain has accepted.
         chain: {
-          payout: on.payout, zSigner: on.zSigner, keyHash: on.keyHash, locked: on.locked.toString(), paid: on.paid.toString(), peakHeld: on.peakHeld.toString(),
-          lastHeight: Number(on.lastHeight), gifts: Number(on.gifts), giftsRoot: on.giftsRoot,
-          waiting: waitingPost && {
-            id: on.waitingPost.toString(), status: STATUS[Number(waitingPost.status)], height: Number(waitingPost.height),
-            heldZat: waitingPost.heldZat.toString(), gifts: Number(waitingPost.gifts),
-            finalAfter: Number(waitingPost.postedAt) + rules.window,
+          payout: on.payout, zSigner: on.zSigner, keyHash: on.keyHash, locked: String(on.locked), paid: String(on.paid), peakHeld: String(on.peakHeld),
+          lastHeight: Number(on.lastHeight), gifts: Number(on.gifts), giftsRoot: on.giftsRoot, passRoot: on.passRoot,
+          post: on.waitingPost === 0n ? null : {
+            id: String(on.waitingPost), status: STATUS[Number(post.status)], height: Number(post.tally.height),
+            heldZat: String(post.tally.heldZat), gifts: Number(post.tally.gifts), finalAfter: Number(post.postedAt + board.challengeWindow),
           },
         },
-        leaves: mine.leaves,
-      });
-    }
-    this.state = { tip, causes: view, updatedAt: now };
-    return did;
+      };
+    });
+    const rules = {
+      challengeSeconds: Number(board.challengeWindow), closeHeight: Number(board.closeHeight), postDeadline: Number(board.postDeadline),
+      bond: String(board.bond), unitsPerZat: String(board.unitsPerZat),
+    };
+    return { tip, rules, causes, chainTime: Number(board.time), postTotal: Number(board.postTotal), updatedAt: now };
   }
 }

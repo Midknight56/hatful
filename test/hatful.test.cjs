@@ -1,17 +1,35 @@
 const { expect } = require('chai');
 const { ethers } = require('hardhat');
 const { time } = require('@nomicfoundation/hardhat-network-helpers');
-const { ZEC, BOND, WINDOW, RESOLVE, CLOSE_HEIGHT, WEEK, keyHash, setup, accept, signCount, signReject, zcashSign, zcashAddressOf } = require('./helpers.cjs');
+const { ZEC, BOND, WINDOW, RESOLVE, CLOSE_HEIGHT, WEEK, keyHash, tally, setup, accept, signCount, signReject, zcashSign, zcashAddressOf } = require('./helpers.cjs');
 
 describe('Hatful: a locked match that hidden gifts unlock', () => {
   describe('setting up a round', () => {
-    it('refuses a match token that does not have 8 decimals, like ZEC has', async () => {
+    it('refuses a match token that cannot show one zatoshi', async () => {
       const [a] = await ethers.getSigners();
-      const Wrong = await ethers.getContractFactory('TestToken18');
-      const wrong = await Wrong.deploy();
+      const coarse = await (await ethers.getContractFactory('TestToken')).deploy(6, 0);
       const Hatful = await ethers.getContractFactory('Hatful');
-      await expect(Hatful.deploy(wrong.target, CLOSE_HEIGHT, (await time.latest()) + WEEK, WINDOW, RESOLVE, BOND, [a.address], 1))
-        .to.be.revertedWith('match token must have 8 decimals');
+      await expect(Hatful.deploy(coarse.target, CLOSE_HEIGHT, (await time.latest()) + WEEK, WINDOW, RESOLVE, BOND, [a.address], 1))
+        .to.be.revertedWith('match token must have 8 decimals or more');
+    });
+
+    it('matches one for one with a token of 18 decimals, like the ZEC token on BNB Chain', async () => {
+      const token = await (await ethers.getContractFactory('TestToken')).deploy(18, 0);
+      const { hat, sponsorA, cause1, poster } = await setup({ token });
+      const one = 10n ** 18n;
+      expect(await hat.unitsPerZat()).to.equal(10n ** 10n);
+      await hat.connect(sponsorA).lockMatch(1, 2n * one);
+      await accept(hat, poster, 1, 100, ZEC / 2n, 1); // half a ZEC in hidden gifts
+      expect(await token.balanceOf(cause1.address)).to.equal(one / 2n);
+      expect(await hat.unlocked(1)).to.equal(one / 2n);
+      await accept(hat, poster, 1, 200, 7n * ZEC, 2); // more than the sponsor locked
+      expect(await token.balanceOf(cause1.address)).to.equal(2n * one);
+    });
+
+    it('refuses a token that keeps a part of each payment', async () => {
+      const token = await (await ethers.getContractFactory('TestToken')).deploy(8, 100); // keeps 1 of 100
+      const { hat, sponsorA } = await setup({ token });
+      await expect(hat.connect(sponsorA).lockMatch(1, ZEC)).to.be.revertedWith('this token keeps a part of each payment');
     });
 
     it('lets only the organizer add a cause, and needs its counting key and payout address', async () => {
@@ -37,7 +55,7 @@ describe('Hatful: a locked match that hidden gifts unlock', () => {
     it('pays the cause one for one when a count becomes final', async () => {
       const { hat, token, sponsorA, cause1, poster } = await setup();
       await hat.connect(sponsorA).lockMatch(1, 2n * ZEC);
-      await hat.connect(poster).postCount(1, 4770500, ZEC / 2n, 3, ethers.ZeroHash, { value: BOND });
+      await hat.connect(poster).postCount(1, tally(4770500, ZEC / 2n, 3), { value: BOND });
       expect(await token.balanceOf(cause1.address)).to.equal(0);
       await expect(hat.finalize(1)).to.be.revertedWith('the challenge time is not over');
       await time.increase(WINDOW);
@@ -84,14 +102,14 @@ describe('Hatful: a locked match that hidden gifts unlock', () => {
   describe('posting rules', () => {
     it('needs the exact bond, a newer block, a block inside the round and one count at a time', async () => {
       const { hat, poster } = await setup();
-      await expect(hat.connect(poster).postCount(1, 100, 1, 0, ethers.ZeroHash, { value: BOND - 1n })).to.be.revertedWith('send the exact bond');
-      await expect(hat.connect(poster).postCount(1, CLOSE_HEIGHT + 1n, 1, 0, ethers.ZeroHash, { value: BOND })).to.be.revertedWith('after the close of the round');
-      await hat.connect(poster).postCount(1, 100, 1, 0, ethers.ZeroHash, { value: BOND });
-      await expect(hat.connect(poster).postCount(1, 101, 1, 0, ethers.ZeroHash, { value: BOND })).to.be.revertedWith('another count is not settled yet');
+      await expect(hat.connect(poster).postCount(1, tally(100, 1), { value: BOND - 1n })).to.be.revertedWith('send the exact bond');
+      await expect(hat.connect(poster).postCount(1, tally(CLOSE_HEIGHT + 1n, 1), { value: BOND })).to.be.revertedWith('after the close of the round');
+      await hat.connect(poster).postCount(1, tally(100, 1), { value: BOND });
+      await expect(hat.connect(poster).postCount(1, tally(101, 1), { value: BOND })).to.be.revertedWith('another count is not settled yet');
       await time.increase(WINDOW);
       await hat.finalize(1);
-      await expect(hat.connect(poster).postCount(1, 100, 2, 0, ethers.ZeroHash, { value: BOND })).to.be.revertedWith('an older count is already accepted');
-      await hat.connect(poster).postCount(1, 101, 2, 0, ethers.ZeroHash, { value: BOND });
+      await expect(hat.connect(poster).postCount(1, tally(100, 2), { value: BOND })).to.be.revertedWith('an older count is already accepted');
+      await hat.connect(poster).postCount(1, tally(101, 2), { value: BOND });
     });
 
     it('gives the poster the bond back when nobody challenges', async () => {
@@ -107,14 +125,14 @@ describe('Hatful: a locked match that hidden gifts unlock', () => {
     async function challenged(heldPosted) {
       const s = await setup();
       await s.hat.connect(s.sponsorA).lockMatch(1, 5n * ZEC);
-      await s.hat.connect(s.poster).postCount(1, 100, heldPosted, 2, ethers.ZeroHash, { value: BOND });
+      await s.hat.connect(s.poster).postCount(1, tally(100, heldPosted, 2), { value: BOND });
       await s.hat.connect(s.challenger).challenge(1, { value: BOND });
       return s;
     }
 
     it('can only happen inside the challenge time, with the bond', async () => {
       const { hat, poster, challenger } = await setup();
-      await hat.connect(poster).postCount(1, 100, 1, 0, ethers.ZeroHash, { value: BOND });
+      await hat.connect(poster).postCount(1, tally(100, 1), { value: BOND });
       await expect(hat.connect(challenger).challenge(1, { value: 0 })).to.be.revertedWith('send the exact bond');
       await time.increase(WINDOW);
       await expect(hat.connect(challenger).challenge(1, { value: BOND })).to.be.revertedWith('the challenge time is over');
@@ -128,8 +146,8 @@ describe('Hatful: a locked match that hidden gifts unlock', () => {
 
     it('costs a lying poster the bond, and the true count is used', async () => {
       const { hat, token, cause1, challenger, counters } = await challenged(3n * ZEC); // the truth is 1
-      const sigs = await signCount(hat, counters.slice(0, 2), 1, 100, ZEC, 2, ethers.ZeroHash);
-      await expect(hat.resolve(1, ZEC, 2, ethers.ZeroHash, sigs)).to.emit(hat, 'CountRejected').withArgs(1, challenger.address);
+      const sigs = await signCount(hat, counters.slice(0, 2), 1, tally(100, ZEC, 2));
+      await expect(hat.resolve(1, tally(100, ZEC, 2), sigs)).to.emit(hat, 'CountRejected').withArgs(1, challenger.address);
       expect(await token.balanceOf(cause1.address)).to.equal(ZEC);
       expect(await hat.bondOwed(challenger.address)).to.equal(2n * BOND);
       expect((await hat.getPost(1)).status).to.equal(4); // Rejected
@@ -137,8 +155,8 @@ describe('Hatful: a locked match that hidden gifts unlock', () => {
 
     it('costs a wrong challenger the bond', async () => {
       const { hat, token, cause1, poster, challenger, counters } = await challenged(ZEC);
-      const sigs = await signCount(hat, [counters[2], counters[0]], 1, 100, ZEC, 2, ethers.ZeroHash);
-      await hat.resolve(1, ZEC, 2, ethers.ZeroHash, sigs);
+      const sigs = await signCount(hat, [counters[2], counters[0]], 1, tally(100, ZEC, 2));
+      await hat.resolve(1, tally(100, ZEC, 2), sigs);
       expect(await hat.bondOwed(poster.address)).to.equal(2n * BOND);
       expect(await hat.bondOwed(challenger.address)).to.equal(0);
       expect(await token.balanceOf(cause1.address)).to.equal(ZEC);
@@ -147,14 +165,16 @@ describe('Hatful: a locked match that hidden gifts unlock', () => {
 
     it('needs two different counters, and nobody else', async () => {
       const { hat, counters, stranger } = await challenged(ZEC);
-      const one = await signCount(hat, [counters[0]], 1, 100, ZEC, 2, ethers.ZeroHash);
-      await expect(hat.resolve(1, ZEC, 2, ethers.ZeroHash, one)).to.be.revertedWith('not enough counters signed');
-      await expect(hat.resolve(1, ZEC, 2, ethers.ZeroHash, [one[0], one[0]])).to.be.revertedWith('sort the signatures by signer, each counter once');
-      const withStranger = await signCount(hat, [counters[0], stranger], 1, 100, ZEC, 2, ethers.ZeroHash);
-      await expect(hat.resolve(1, ZEC, 2, ethers.ZeroHash, withStranger)).to.be.revertedWith('signed by someone who is not a counter');
-      // Signatures for other numbers do not fit.
-      const other = await signCount(hat, counters.slice(0, 2), 1, 100, 2n * ZEC, 2, ethers.ZeroHash);
-      await expect(hat.resolve(1, ZEC, 2, ethers.ZeroHash, other)).to.be.reverted;
+      const one = await signCount(hat, [counters[0]], 1, tally(100, ZEC, 2));
+      await expect(hat.resolve(1, tally(100, ZEC, 2), one)).to.be.revertedWith('not enough counters signed');
+      await expect(hat.resolve(1, tally(100, ZEC, 2), [one[0], one[0]])).to.be.revertedWith('sort the signatures by signer, each counter once');
+      const withStranger = await signCount(hat, [counters[0], stranger], 1, tally(100, ZEC, 2));
+      await expect(hat.resolve(1, tally(100, ZEC, 2), withStranger)).to.be.revertedWith('signed by someone who is not a counter');
+      // Signatures for other numbers do not fit. The block of the post cannot be swapped either.
+      const late = await signCount(hat, counters.slice(0, 2), 1, tally(101, ZEC, 2));
+      await expect(hat.resolve(1, tally(101, ZEC, 2), late)).to.be.revertedWith('count at the block of the post');
+      const other = await signCount(hat, counters.slice(0, 2), 1, tally(100, 2n * ZEC, 2));
+      await expect(hat.resolve(1, tally(100, ZEC, 2), other)).to.be.reverted;
     });
 
     it('lets the counters throw out a count for a block that does not exist yet', async () => {
@@ -164,7 +184,7 @@ describe('Hatful: a locked match that hidden gifts unlock', () => {
       expect(await token.balanceOf(cause1.address)).to.equal(0);
       expect(await hat.bondOwed(challenger.address)).to.equal(2n * BOND);
       expect((await hat.getCause(1)).lastHeight).to.equal(0);
-      await hat.connect(poster).postCount(1, 50, 1, 0, ethers.ZeroHash, { value: BOND }); // the cause is free again
+      await hat.connect(poster).postCount(1, tally(50, 1), { value: BOND }); // the cause is free again
     });
 
     it('drops the count and returns both bonds when the counters stay silent', async () => {
@@ -199,7 +219,7 @@ describe('Hatful: a locked match that hidden gifts unlock', () => {
     it('takes no new count and no new match after the deadline', async () => {
       const { hat, sponsorA, poster, deadline } = await setup();
       await time.increaseTo(deadline + 1);
-      await expect(hat.connect(poster).postCount(1, 100, 1, 0, ethers.ZeroHash, { value: BOND })).to.be.revertedWith('the round is over');
+      await expect(hat.connect(poster).postCount(1, tally(100, 1), { value: BOND })).to.be.revertedWith('the round is over');
       await expect(hat.connect(sponsorA).lockMatch(1, ZEC)).to.be.revertedWith('the round is over');
     });
 
@@ -207,7 +227,7 @@ describe('Hatful: a locked match that hidden gifts unlock', () => {
       const { hat, token, sponsorA, cause1, poster, deadline } = await setup();
       await hat.connect(sponsorA).lockMatch(1, 2n * ZEC);
       await time.increaseTo(deadline - 60);
-      await hat.connect(poster).postCount(1, 100, 2n * ZEC, 4, ethers.ZeroHash, { value: BOND });
+      await hat.connect(poster).postCount(1, tally(100, 2n * ZEC, 4), { value: BOND });
       await time.increaseTo(deadline + 1);
       await expect(hat.connect(sponsorA).refund(1)).to.be.revertedWith('the round is not over for this cause');
       await time.increase(WINDOW);
@@ -259,6 +279,22 @@ describe('Hatful: a locked match that hidden gifts unlock', () => {
       await expect(hat.connect(stranger).setPayout(1, stranger.address)).to.be.revertedWith('only the current payout address');
       await hat.connect(cause1).setPayout(1, stranger.address);
       expect((await hat.getCause(1)).payout).to.equal(stranger.address);
+    });
+  });
+
+  describe('one answer for the whole page', () => {
+    it('gives the rules, every cause and every open count at once', async () => {
+      const { hat, token, sponsorA, poster } = await setup();
+      await hat.connect(sponsorA).lockMatch(2, ZEC);
+      await accept(hat, poster, 1, 100, 5n, 1, keyHash('gifts'), keyHash('passes'));
+      await hat.connect(poster).postCount(2, tally(120, 9n, 3), { value: BOND });
+      const b = await hat.board();
+      expect([b.closeHeight, b.bond, b.matchToken, b.unitsPerZat, b.postTotal]).to.deep.equal([CLOSE_HEIGHT, BOND, token.target, 1n, 2n]);
+      expect(b.causes.map((c) => c.name)).to.deep.equal(['Cause one', 'Cause two']);
+      expect([b.causes[0].peakHeld, b.causes[0].passRoot, b.causes[1].locked]).to.deep.equal([5n, keyHash('passes'), ZEC]);
+      expect([b.open[0].status, b.open[1].status, b.open[1].tally.gifts]).to.deep.equal([0n, 1n, 3n]);
+      expect(await hat.passRootAccepted(1, keyHash('passes'))).to.equal(true);
+      expect(await hat.passRootAccepted(2, keyHash('passes'))).to.equal(false);
     });
   });
 

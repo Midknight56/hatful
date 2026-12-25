@@ -8,6 +8,7 @@
 //
 // The same rules are in contracts/Hatful.sol and in counter/src/lib.rs. Change them everywhere or nowhere.
 import { AbiCoder, ZeroHash, concat, keccak256 } from 'ethers';
+import { marksOf, passRoot } from './passes.mjs';
 
 const coder = AbiCoder.defaultAbiCoder();
 
@@ -77,8 +78,15 @@ export function merkleProof(leaves, leaf) {
 function finish(height, heldZat, gifts) {
   const list = gifts.sort((a, b) => a.height - b.height || (a.txid < b.txid ? -1 : a.txid > b.txid ? 1 : a.index - b.index));
   const leaves = list.map(giftLeaf);
-  return { height, heldZat, gifts: list.length, root: merkleRoot(leaves), list, leaves };
+  const marks = marksOf(list);
+  return { height, heldZat, gifts: list.length, root: merkleRoot(leaves), passRoot: passRoot(marks), list, leaves, marks };
 }
+
+/** The part of a count that goes to BNB Chain. */
+export const tallyOf = ({ height, heldZat, gifts, root, passRoot }) => ({ height, heldZat, gifts, root, passRoot });
+
+/** True when two counts say the same. They may come from the contract or from count/zcash.mjs. */
+export const sameTally = (a, b) => ['height', 'heldZat', 'gifts'].every((k) => BigInt(a[k]) === BigInt(b[k])) && a.root === b.root && a.passRoot === b.passRoot;
 
 /**
  * The count of one cause at one Zcash block, from the notes that its counting key opened.

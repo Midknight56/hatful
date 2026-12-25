@@ -1,7 +1,7 @@
 const { expect } = require('chai');
 const { ethers } = require('hardhat');
 const { time } = require('@nomicfoundation/hardhat-network-helpers');
-const { ZEC, BOND, WINDOW, setup } = require('./helpers.cjs');
+const { ZEC, BOND, WINDOW, tally, setup } = require('./helpers.cjs');
 
 // A cause account as the wallet server would list it.
 const gift = (txid, amount, blockheight) => ({ category: 'receive', txid, vout: 0, amount, blockheight, blocktime: 1, memoStr: '' });
@@ -11,12 +11,17 @@ describe('the keeper: counts gifts and keeps the round honest', () => {
   async function world() {
     const s = await setup();
     const { Keeper } = await import('../server/keeper.mjs');
-    const zcash = { tip: 100, payments: { cause1: [], cause2: [] } };
+    const { countAt } = await import('../count/gifts.mjs');
+    const zcash = {
+      tip: 100, payments: { cause1: [], cause2: [] },
+      refresh: async () => zcash.tip,
+      count: (id, height) => countAt(zcash.payments['cause' + id], height),
+      waiting: (id) => zcash.payments['cause' + id].filter((e) => !(e.blockheight > 0)),
+    };
     let now = await time.latest();
     const keeper = new Keeper({
       hat: s.hat, poster: s.poster, counters: s.counters,
-      causes: [{ id: 1, wallet: 'cause1', name: 'Cause one' }, { id: 2, wallet: 'cause2', name: 'Cause two' }],
-      readPayments: async (w) => zcash.payments[w], readTip: async () => zcash.tip, clock: () => now,
+      causes: [{ id: 1, name: 'Cause one' }, { id: 2, name: 'Cause two' }], zcash, clock: () => now,
     });
     const tick = async () => { now = await time.latest(); return keeper.tick(); };
     await s.hat.connect(s.sponsorA).lockMatch(1, 5n * ZEC);
@@ -24,10 +29,11 @@ describe('the keeper: counts gifts and keeps the round honest', () => {
   }
 
   it('does nothing while no gift is in a block', async () => {
-    const { tick, zcash, hat } = await world();
+    const { tick, zcash, hat, keeper } = await world();
     zcash.payments.cause1 = [{ ...gift(TX(1), 0.5, 0), blockheight: undefined }]; // seen, not in a block yet
     expect(await tick()).to.have.length(0);
     expect(await hat.postTotal()).to.equal(0);
+    expect(keeper.state.causes[0].seen.waiting).to.have.length(1);
   });
 
   it('posts a count when a gift is in a block, then makes it final, and the cause is paid', async () => {
@@ -42,7 +48,7 @@ describe('the keeper: counts gifts and keeps the round honest', () => {
     expect(await tick()).to.have.length(0); // nothing new, so nothing is posted
     const view = keeper.state.causes[0];
     expect(view.chain.paid).to.equal(String(ZEC / 2n));
-    expect(view.seen.list[0].onBnb).to.equal(true);
+    expect(view.seen.list[0].height).to.be.at.most(view.chain.lastHeight);
   });
 
   it('posts again when the next gift comes in', async () => {
@@ -59,7 +65,7 @@ describe('the keeper: counts gifts and keeps the round honest', () => {
   it('challenges a count that is too high, and the liar loses the bond', async () => {
     const { tick, zcash, hat, token, cause1, stranger, poster } = await world();
     zcash.payments.cause1 = [gift(TX(1), 0.5, 100)];
-    await hat.connect(stranger).postCount(1, 100, 4n * ZEC, 1, ethers.ZeroHash, { value: BOND }); // a lie
+    await hat.connect(stranger).postCount(1, tally(100, 4n * ZEC, 1), { value: BOND }); // a lie
     expect((await tick())[0].what).to.equal('challenge a count that does not match');
     expect((await tick())[0].what).to.equal("settle the challenge with the counters' count");
     expect(await token.balanceOf(cause1.address)).to.equal(ZEC / 2n); // the true count was used
@@ -70,7 +76,7 @@ describe('the keeper: counts gifts and keeps the round honest', () => {
   it('throws out a count for a Zcash block that does not exist yet', async () => {
     const { tick, zcash, hat, token, cause1, stranger } = await world();
     zcash.payments.cause1 = [];
-    await hat.connect(stranger).postCount(1, 999999, 4n * ZEC, 9, ethers.ZeroHash, { value: BOND });
+    await hat.connect(stranger).postCount(1, tally(999999, 4n * ZEC, 9), { value: BOND });
     expect((await tick())[0].what).to.equal('challenge a count that does not match');
     expect((await tick())[0].what).to.equal('throw out a count for a block that does not exist');
     expect(await token.balanceOf(cause1.address)).to.equal(0);
@@ -79,10 +85,10 @@ describe('the keeper: counts gifts and keeps the round honest', () => {
 
   it('lets an honest count by someone else become final without a fight', async () => {
     const { tick, zcash, hat, token, cause1, stranger, keeper } = await world();
-    const { countAt } = await import('../count/gifts.mjs');
+    const { countAt, tallyOf } = await import('../count/gifts.mjs');
     zcash.payments.cause1 = [gift(TX(1), 0.5, 100)];
     const n = countAt(zcash.payments.cause1, 100);
-    await hat.connect(stranger).postCount(1, 100, n.heldZat, n.gifts, n.root, { value: BOND });
+    await hat.connect(stranger).postCount(1, tallyOf(n), { value: BOND });
     expect(await tick()).to.have.length(0);
     await time.increase(WINDOW);
     expect((await tick())[0].what).to.equal('make the count final');

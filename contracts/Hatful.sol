@@ -23,6 +23,9 @@ import {ZcashMessage} from "./lib/ZcashMessage.sol";
 ///           one coin round and round unlocks nothing new.
 ///         - Anyone may post a count with a bond. Anyone may challenge it with the same bond.
 ///           The named counters settle a challenge, and the loser pays the winner.
+///         - A gift can carry a giver's pass in its sealed note. The count holds a fingerprint of
+///           all passes, so the contract GiverPass can check later that somebody gave, without
+///           learning which gift was theirs.
 ///
 ///         What it cannot do: it cannot tell if a cause gave to itself. A cause that owns real
 ///         ZEC can unlock the same amount of its own match. So a sponsor should lock a match
@@ -45,21 +48,28 @@ contract Hatful is ReentrancyGuard, EIP712 {
         address payout; // where the unlocked match is paid on BNB Chain
         address zSigner; // address form of the cause's Zcash wallet signing key (zero if none)
         uint64 zNonce; // number of payout changes made with that key
-        uint128 locked; // match locked by sponsors
-        uint128 paid; // match already paid to the cause
+        uint128 locked; // match locked by sponsors, in units of the match token
+        uint128 paid; // match already paid to the cause, in units of the match token
         uint64 peakHeld; // highest balance the cause was seen to hold, in zatoshi
         uint64 lastHeight; // Zcash block of the last accepted count
         uint32 gifts; // gifts in the last accepted count
         bytes32 giftsRoot; // Merkle root of the gifts in the last accepted count
+        bytes32 passRoot; // Merkle root of the giver's passes in the last accepted count
         uint64 waitingPost; // id of the count that is not settled yet (0 = none)
     }
 
-    struct Post {
-        uint32 causeId;
+    /// @notice What a counter finds when it counts one cause up to one Zcash block.
+    struct Tally {
         uint64 height; // Zcash block the count was taken at
         uint64 heldZat; // balance held at that block, in zatoshi
         uint32 gifts; // number of gifts received up to that block
         bytes32 root; // Merkle root of those gifts
+        bytes32 passRoot; // Merkle root of the giver's passes in the sealed notes (zero if none)
+    }
+
+    struct Post {
+        uint32 causeId;
+        Tally tally;
         address poster;
         address challenger;
         uint64 postedAt;
@@ -67,12 +77,29 @@ contract Hatful is ReentrancyGuard, EIP712 {
         Status status;
     }
 
+    /// @notice Everything a page needs to show the round, in one answer.
+    struct Board {
+        uint64 time; // the clock of BNB Chain
+        uint64 closeHeight;
+        uint64 postDeadline;
+        uint32 challengeWindow;
+        uint32 resolveWindow;
+        uint256 bond;
+        address matchToken;
+        uint256 unitsPerZat;
+        uint64 postTotal;
+        Cause[] causes;
+        Post[] open; // for each cause its count that is not settled yet, or an empty one
+    }
+
     bytes32 public constant COUNT_TYPEHASH =
-        keccak256("Count(uint32 causeId,uint64 height,uint64 heldZat,uint32 gifts,bytes32 root)");
+        keccak256("Count(uint32 causeId,uint64 height,uint64 heldZat,uint32 gifts,bytes32 root,bytes32 passRoot)");
     bytes32 public constant REJECT_TYPEHASH = keccak256("Reject(uint64 postId)");
 
-    /// @notice The match token. It must have 8 decimals, like ZEC, so one unit matches one zatoshi.
+    /// @notice The match token. The ZEC token on BNB Chain has 18 decimals. ZEC itself has 8.
     IERC20 public immutable matchToken;
+    /// @notice Units of the match token that match one zatoshi (1 ZEC = 100,000,000 zatoshi).
+    uint256 public immutable unitsPerZat;
     address public immutable organizer;
     /// @notice Last Zcash block whose gifts count in this round.
     uint64 public immutable closeHeight;
@@ -98,16 +125,16 @@ contract Hatful is ReentrancyGuard, EIP712 {
     mapping(uint32 => mapping(address => uint128)) public contributed;
     /// @notice cause => sponsor => took the leftover back
     mapping(uint32 => mapping(address => bool)) public refunded;
+    /// @notice cause => fingerprint of giver's passes => it was part of an accepted count
+    mapping(uint32 => mapping(bytes32 => bool)) public passRootAccepted;
     /// @notice Bond money a person can take out with `withdrawBond`.
     mapping(address => uint256) public bondOwed;
 
     event CauseAdded(uint32 indexed causeId, string name, bytes32 keyHash, address payout, address zSigner);
     event MatchLocked(uint32 indexed causeId, address indexed sponsor, uint256 amount, uint256 lockedTotal);
-    event CountPosted(
-        uint64 indexed postId, uint32 indexed causeId, uint64 height, uint64 heldZat, uint32 gifts, bytes32 root, address poster
-    );
+    event CountPosted(uint64 indexed postId, uint32 indexed causeId, Tally tally, address poster);
     event CountChallenged(uint64 indexed postId, address challenger);
-    event CountFinal(uint64 indexed postId, uint32 indexed causeId, uint64 height, uint64 heldZat, uint32 gifts, bytes32 root);
+    event CountFinal(uint64 indexed postId, uint32 indexed causeId, Tally tally);
     event CountRejected(uint64 indexed postId, address challenger);
     event CountVoid(uint64 indexed postId);
     event MatchPaid(uint32 indexed causeId, address indexed to, uint256 amount, uint256 paidTotal);
@@ -123,11 +150,13 @@ contract Hatful is ReentrancyGuard, EIP712 {
         uint256 bond_,
         address[] memory counters_,
         uint8 quorum_
-    ) EIP712("Hatful", "1") {
-        require(IERC20Metadata(token).decimals() == 8, "match token must have 8 decimals");
+    ) EIP712("Hatful", "2") {
+        uint8 decimals = IERC20Metadata(token).decimals();
+        require(decimals >= 8 && decimals <= 24, "match token must have 8 decimals or more");
         require(postDeadline_ > block.timestamp, "deadline is in the past");
         require(quorum_ > 0 && quorum_ <= counters_.length, "bad quorum");
         matchToken = IERC20(token);
+        unitsPerZat = 10 ** (decimals - 8);
         organizer = msg.sender;
         closeHeight = closeHeight_;
         postDeadline = postDeadline_;
@@ -172,7 +201,9 @@ contract Hatful is ReentrancyGuard, EIP712 {
         Cause storage c = _cause(causeId);
         require(amount > 0, "nothing to lock");
         require(block.timestamp <= postDeadline, "the round is over");
+        uint256 before = matchToken.balanceOf(address(this));
         matchToken.safeTransferFrom(msg.sender, address(this), amount);
+        require(matchToken.balanceOf(address(this)) - before == amount, "this token keeps a part of each payment");
         contributed[causeId][msg.sender] += amount;
         c.locked += amount;
         emit MatchLocked(causeId, msg.sender, amount, c.locked);
@@ -184,28 +215,17 @@ contract Hatful is ReentrancyGuard, EIP712 {
     // ----------------------------------------------------------------------------------------
 
     /// @notice Anyone posts a count of one cause's gifts, with the bond.
-    /// @param height Zcash block the count was taken at.
-    /// @param heldZat balance the cause held at that block, in zatoshi.
-    /// @param gifts number of gifts received up to that block.
-    /// @param root Merkle root of those gifts.
-    function postCount(uint32 causeId, uint64 height, uint64 heldZat, uint32 gifts, bytes32 root)
-        external
-        payable
-        returns (uint64 postId)
-    {
+    function postCount(uint32 causeId, Tally calldata tally) external payable returns (uint64 postId) {
         Cause storage c = _cause(causeId);
         require(msg.value == bond, "send the exact bond");
         require(block.timestamp <= postDeadline, "the round is over");
-        require(height <= closeHeight, "after the close of the round");
-        require(height > c.lastHeight, "an older count is already accepted");
+        require(tally.height <= closeHeight, "after the close of the round");
+        require(tally.height > c.lastHeight, "an older count is already accepted");
         require(c.waitingPost == 0, "another count is not settled yet");
         postId = ++postTotal;
         _posts[postId] = Post({
             causeId: causeId,
-            height: height,
-            heldZat: heldZat,
-            gifts: gifts,
-            root: root,
+            tally: tally,
             poster: msg.sender,
             challenger: address(0),
             postedAt: uint64(block.timestamp),
@@ -213,7 +233,7 @@ contract Hatful is ReentrancyGuard, EIP712 {
             status: Status.Waiting
         });
         c.waitingPost = postId;
-        emit CountPosted(postId, causeId, height, heldZat, gifts, root, msg.sender);
+        emit CountPosted(postId, causeId, tally, msg.sender);
     }
 
     /// @notice Anyone who counted a different result challenges the post, with the same bond.
@@ -235,22 +255,20 @@ contract Hatful is ReentrancyGuard, EIP712 {
         require(block.timestamp >= p.postedAt + challengeWindow, "the challenge time is not over");
         p.status = Status.Final;
         bondOwed[p.poster] += bond;
-        _accept(postId, p.causeId, p.height, p.heldZat, p.gifts, p.root);
+        _accept(postId, p.causeId, p.tally);
     }
 
     /// @notice The counters settle a challenge by signing the count they found at that block.
     ///         If it equals the post, the poster wins both bonds. If not, the challenger does.
     ///         The count the counters signed is accepted either way.
+    /// @param truth the count the counters found, at the same Zcash block as the post.
     /// @param signatures at least `quorum` counter signatures, sorted by signer address.
-    function resolve(uint64 postId, uint64 heldZat, uint32 gifts, bytes32 root, bytes[] calldata signatures)
-        external
-        nonReentrant
-    {
+    function resolve(uint64 postId, Tally calldata truth, bytes[] calldata signatures) external nonReentrant {
         Post storage p = _posts[postId];
         require(p.status == Status.Challenged, "this count is not challenged");
-        bytes32 structHash = keccak256(abi.encode(COUNT_TYPEHASH, p.causeId, p.height, heldZat, gifts, root));
-        _checkCounters(_hashTypedDataV4(structHash), signatures);
-        if (heldZat == p.heldZat && gifts == p.gifts && root == p.root) {
+        require(truth.height == p.tally.height, "count at the block of the post");
+        _checkCounters(countDigest(p.causeId, truth), signatures);
+        if (keccak256(abi.encode(truth)) == keccak256(abi.encode(p.tally))) {
             p.status = Status.Final;
             bondOwed[p.poster] += 2 * bond;
         } else {
@@ -258,7 +276,7 @@ contract Hatful is ReentrancyGuard, EIP712 {
             bondOwed[p.challenger] += 2 * bond;
             emit CountRejected(postId, p.challenger);
         }
-        _accept(postId, p.causeId, p.height, heldZat, gifts, root);
+        _accept(postId, p.causeId, truth);
     }
 
     /// @notice The counters throw out a post that cannot be counted at all, such as a count for a
@@ -374,10 +392,30 @@ contract Hatful is ReentrancyGuard, EIP712 {
         return counters;
     }
 
-    /// @notice Match that gifts have unlocked so far for a cause.
+    /// @notice The whole round in one answer: the rules, every cause, and every open count.
+    function board() external view returns (Board memory b) {
+        b.time = uint64(block.timestamp);
+        b.closeHeight = closeHeight;
+        b.postDeadline = postDeadline;
+        b.challengeWindow = challengeWindow;
+        b.resolveWindow = resolveWindow;
+        b.bond = bond;
+        b.matchToken = address(matchToken);
+        b.unitsPerZat = unitsPerZat;
+        b.postTotal = postTotal;
+        b.causes = new Cause[](causeCount);
+        b.open = new Post[](causeCount);
+        for (uint32 i = 0; i < causeCount; i++) {
+            b.causes[i] = _causes[i + 1];
+            b.open[i] = _posts[b.causes[i].waitingPost];
+        }
+    }
+
+    /// @notice Match that gifts have unlocked so far for a cause, in units of the match token.
     function unlocked(uint32 causeId) public view returns (uint128) {
         Cause storage c = _causes[causeId];
-        return c.peakHeld < c.locked ? uint128(c.peakHeld) : c.locked;
+        uint256 earned = uint256(c.peakHeld) * unitsPerZat;
+        return earned < c.locked ? uint128(earned) : c.locked;
     }
 
     /// @notice True if one gift is part of the last accepted count of a cause.
@@ -394,12 +432,10 @@ contract Hatful is ReentrancyGuard, EIP712 {
     }
 
     /// @notice The typed message a counter signs to settle a challenge.
-    function countDigest(uint32 causeId, uint64 height, uint64 heldZat, uint32 gifts, bytes32 root)
-        external
-        view
-        returns (bytes32)
-    {
-        return _hashTypedDataV4(keccak256(abi.encode(COUNT_TYPEHASH, causeId, height, heldZat, gifts, root)));
+    function countDigest(uint32 causeId, Tally calldata t) public view returns (bytes32) {
+        return _hashTypedDataV4(
+            keccak256(abi.encode(COUNT_TYPEHASH, causeId, t.height, t.heldZat, t.gifts, t.root, t.passRoot))
+        );
     }
 
     function withdrawBond() external nonReentrant {
@@ -419,18 +455,18 @@ contract Hatful is ReentrancyGuard, EIP712 {
         require(c.keyHash != bytes32(0), "no such cause");
     }
 
-    function _accept(uint64 postId, uint32 causeId, uint64 height, uint64 heldZat, uint32 gifts, bytes32 root)
-        internal
-    {
+    function _accept(uint64 postId, uint32 causeId, Tally memory t) internal {
         Cause storage c = _causes[causeId];
         c.waitingPost = 0;
-        c.lastHeight = height;
-        c.gifts = gifts;
-        c.giftsRoot = root;
+        c.lastHeight = t.height;
+        c.gifts = t.gifts;
+        c.giftsRoot = t.root;
+        c.passRoot = t.passRoot;
+        if (t.passRoot != bytes32(0)) passRootAccepted[causeId][t.passRoot] = true;
         // The match follows the highest balance ever held. A cause that moves a coin out and
         // back in holds no more than before, so it unlocks nothing new.
-        if (heldZat > c.peakHeld) c.peakHeld = heldZat;
-        emit CountFinal(postId, causeId, height, heldZat, gifts, root);
+        if (t.heldZat > c.peakHeld) c.peakHeld = t.heldZat;
+        emit CountFinal(postId, causeId, t);
         _settle(causeId);
     }
 

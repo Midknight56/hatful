@@ -1,12 +1,17 @@
-// Packs the wallet code for the browser: web/src/wallet.js and web/src/chain.js -> web/vendor/
+// Packs the page's own modules for the browser: web/src/*.js -> web/vendor/
+// The proof maker (snarkjs, GPL 3.0) is not mixed in. It goes along as its own unchanged file,
+// with its licence, and the page loads it only when a giver asks for a pass.
+import fs from 'node:fs';
 import { build } from 'esbuild';
 import { root } from '../server/config.mjs';
 
-for (const name of ['wallet', 'chain']) {
-  const out = await build({
-    entryPoints: [root(`web/src/${name}.js`)], outfile: root(`web/vendor/${name}.js`),
-    bundle: true, format: 'esm', target: 'es2022', minify: true, legalComments: 'none', metafile: true, logLevel: 'error',
-  });
-  const bytes = Object.values(out.metafile.outputs)[0].bytes;
-  console.log(`web/vendor/${name}.js: ${(bytes / 1024).toFixed(1)} KB`);
-}
+fs.rmSync(root('web/vendor'), { recursive: true, force: true });
+const out = await build({
+  entryPoints: ['wallet', 'chain', 'private'].map((name) => root(`web/src/${name}.js`)), outdir: root('web/vendor'),
+  bundle: true, splitting: true, format: 'esm', target: 'es2022', minify: true, legalComments: 'none', metafile: true, logLevel: 'error',
+  conditions: ['browser'], chunkNames: 'part-[hash]',
+});
+fs.copyFileSync(root('counter/counter.wasm'), root('web/vendor/counter.wasm'));
+fs.copyFileSync(root('node_modules/snarkjs/build/snarkjs.min.js'), root('web/vendor/snarkjs.min.js'));
+fs.copyFileSync(root('node_modules/snarkjs/COPYING'), root('web/vendor/snarkjs-LICENCE.txt'));
+for (const [file, { bytes }] of Object.entries(out.metafile.outputs)) console.log(`${file.replace(/^.*web\//, 'web/')}: ${(bytes / 1024).toFixed(1)} KB`);

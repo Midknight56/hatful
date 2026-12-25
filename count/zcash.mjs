@@ -95,6 +95,42 @@ export class LightServer {
   }
 }
 
+/**
+ * The same blocks and payments, from the address of the page itself. Every visitor loads the same
+ * list, so asking for it says nothing about a gift. What it holds is checked in `confirm`.
+ */
+export class PageBlocks {
+  constructor({ base = '', fetch: get = globalThis.fetch.bind(globalThis) } = {}) { Object.assign(this, { base, get }); }
+  async ask(path) {
+    const res = await this.get(this.base + path);
+    if (!res.ok) throw new Error(`the page has no answer for ${path} (${res.status})`);
+    return new Uint8Array(await res.arrayBuffer());
+  }
+  blocks(from, to) { return this.ask(`/zcash/blocks/${from}/${to}`); }
+  transaction(txid) { return this.ask(`/zcash/payment/${txid}`); }
+}
+
+/**
+ * Asks an independent light server for each block that holds one of these gifts, and opens the
+ * gifts again from its answer. Gives the gifts that it could not find there.
+ */
+export async function confirm({ counter, server, causes, gifts, atOnce = 8, say = () => {} }) {
+  counter.start(false);
+  const ids = causes.map((c) => { counter.addKey(c.key); return c.id; });
+  const heights = [...new Set(gifts.map((g) => g.height))];
+  const seen = new Set();
+  let done = 0;
+  const name = (cause, g) => [cause, g.txid, g.index, g.zat, g.height].join(' ');
+  const one = async () => {
+    for (let h = heights.shift(); h !== undefined; h = heights.shift()) {
+      for (const f of counter.scan(await server.blocks(h, h)).found) seen.add(name(ids[f.key], f));
+      say(++done);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(atOnce, heights.length) }, one));
+  return gifts.filter((g) => !seen.has(name(g.cause, g)));
+}
+
 /** The counter that was built from the folder counter/. `wasm` holds the bytes of counter.wasm. */
 export async function loadCounter(wasm) {
   const { instance } = await WebAssembly.instantiate(wasm, {});
@@ -115,12 +151,12 @@ export async function loadCounter(wasm) {
     addKey: (key) => Number(new TextDecoder().decode(withBytes(new TextEncoder().encode(key), (at, n) => c.add_key(at, n)))),
     watch: (key, mark) => void withBytes(fromHex(mark), (at, n) => c.watch(key, at, n)),
     scan: (body) => json(withBytes(body, (at, n) => c.scan(at, n))),
-    sealedNote: (note, tx) => {
+    sealedNote: (key, note, tx) => {
       const action = fromHex(note.action);
       const both = new Uint8Array(action.length + tx.length);
       both.set(action);
       both.set(tx, action.length);
-      return withBytes(both, (at, n) => c.sealed_note(note.key, note.pool === 'ironwood' ? 1 : 0, at, n));
+      return withBytes(both, (at, n) => c.sealed_note(key, note.pool === 'ironwood' ? 1 : 0, at, n));
     },
   };
 }
@@ -133,11 +169,14 @@ export function noteWords(memo) {
   try { return new TextDecoder('utf-8', { fatal: true }).decode(memo.subarray(0, end)); } catch { return ''; }
 }
 
+/** Blocks to read again after a restart, or when the chain replaced its newest blocks. */
+const BACK = 100;
+
 /**
  * Counts the gifts of a few causes, block by block, without a gap.
  *   const book = new Book({ counter, server, causes, from });
  *   await book.readTo(height);
- *   book.count(causeId, height)  ->  { height, heldZat, gifts, root, list, leaves }
+ *   book.count(causeId, height)  ->  { height, heldZat, gifts, root, passRoot, list, leaves, marks }
  */
 export class Book {
   /**
@@ -146,48 +185,74 @@ export class Book {
    * @param saved  what `save()` gave earlier, to go on from there
    */
   constructor({ counter, server, causes, from, step = 1000, saved = null }) {
-    Object.assign(this, { counter, server, causes, step });
+    Object.assign(this, { counter, server, causes, from, step });
     this.next = saved?.next ?? from;
-    this.notes = saved?.notes ?? [];
+    this.notes = structuredClone(saved?.notes ?? []);
     this.read = { blocks: 0, actions: 0, bytes: 0 };
-    counter.start(true);
-    this.ids = causes.map((c) => { counter.addKey(c.key); return c.id; });
-    for (const n of this.notes) if (!n.spentAt) counter.watch(this.ids.indexOf(n.cause), n.mark);
+    this.goBack(saved ? BACK : 0);
   }
 
   save() { return { next: this.next, notes: this.notes }; }
 
+  /** Forgets the newest blocks, and starts the counter with what is left. */
+  goBack(blocks) {
+    this.next = Math.max(this.from, this.next - blocks);
+    this.notes = this.notes.filter((n) => n.height < this.next);
+    for (const n of this.notes) if (n.spentAt >= this.next) { delete n.spentAt; delete n.spentIn; }
+    this.counter.start(true);
+    this.ids = this.causes.map((c) => { this.counter.addKey(c.key); return c.id; });
+    for (const n of this.notes) if (!n.spentAt) this.counter.watch(this.ids.indexOf(n.cause), n.mark);
+  }
+
   /** Reads every block up to `height`. `say` hears how far it is, after each step. */
   async readTo(height, say = () => {}) {
     const start = this.next;
+    let backs = 0;
     while (this.next <= height) {
-      const to = Math.min(height, this.next + this.step - 1);
-      const body = await this.server.blocks(this.next, to);
-      this.take(body, to);
-      say({ from: start, at: to, to: height });
+      const body = await this.server.blocks(this.next, Math.min(height, this.next + this.step - 1));
+      try {
+        this.take(body);
+      } catch (e) {
+        if (!/the chain changed/.test(e.message) || ++backs > 3) throw e;
+        this.goBack(BACK);
+        continue;
+      }
+      await this.openNotes();
+      say({ from: start, at: this.next - 1, to: height, notes: this.notes });
     }
   }
 
-  /** Takes in one answer of the light server. It must end at block `to`. */
-  take(body, to) {
+  /** Takes in the next blocks. They must begin right after the last one that is read. */
+  take(body) {
     const got = this.counter.scan(body);
-    if (got.first !== this.next || got.height !== to) throw new Error(`the light server sent blocks ${got.first} to ${got.height}, not ${this.next} to ${to}`);
-    for (const p of got.spent) Object.assign(this.notes.find((n) => n.mark === p.mark) ?? {}, { spentAt: p.height, spentIn: p.txid });
-    // A note can be found and spent inside one answer, so the new notes are added with that in mind.
-    for (const f of got.found) {
-      const gone = got.spent.find((p) => p.mark === f.mark);
-      this.notes.push({ ...f, cause: this.ids[f.key], ...(gone ? { spentAt: gone.height, spentIn: gone.txid } : {}) });
-    }
+    if (!got.blocks || got.first !== this.next) throw new Error(`the light server did not send block ${this.next}`);
+    // A note can be found and spent inside one answer, so the new notes are added first.
+    for (const { key, ...f } of got.found) this.notes.push({ ...f, cause: this.ids[key] });
+    for (const p of got.spent) Object.assign(this.notes.find((n) => n.mark === p.mark), { spentAt: p.height, spentIn: p.txid });
     this.read.blocks += got.blocks;
     this.read.actions += got.actions;
     this.read.bytes += body.length;
-    this.next = to + 1;
+    this.next = got.height + 1;
     return got;
+  }
+
+  /**
+   * Opens the sealed note of each new gift. The blocks hold only the first bytes of a note, so
+   * each payment is asked for once.
+   */
+  async openNotes(atOnce = 6) {
+    const todo = this.notes.filter((n) => n.gift && n.words === undefined);
+    const one = async () => {
+      for (let n = todo.shift(); n; n = todo.shift()) n.words = noteWords(this.counter.sealedNote(this.ids.indexOf(n.cause), n, await this.server.transaction(n.txid)));
+    };
+    await Promise.all(Array.from({ length: Math.min(atOnce, todo.length) }, one));
   }
 
   /** The count of one cause at one block. */
   count(cause, height = this.next - 1) {
     if (height >= this.next) throw new Error('that block is not read yet');
-    return countNotes(this.notes.filter((n) => n.cause === cause), height);
+    const notes = this.notes.filter((n) => n.cause === cause && n.height <= height);
+    if (notes.some((n) => n.gift && n.words === undefined)) throw new Error('the sealed note of a gift is not read yet');
+    return countNotes(notes, height);
   }
 }

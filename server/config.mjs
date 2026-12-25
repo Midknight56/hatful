@@ -65,5 +65,5 @@ export function loadRound(net) {
   const chain = JSON.parse(fs.readFileSync(file, 'utf8'));
   const zcash = JSON.parse(fs.readFileSync(root('deployments/zcash-practice.json'), 'utf8'));
   const abi = (name) => JSON.parse(fs.readFileSync(root(`artifacts/contracts/${name}.sol/${name}.json`), 'utf8')).abi;
-  return { chain, zcash, hatfulAbi: abi('Hatful'), tokenAbi: abi('PracticeZec') };
+  return { chain, zcash, abis: { hatful: abi('Hatful'), token: abi('PracticeZec'), pass: abi('GiverPass') } };
 }

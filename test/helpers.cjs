@@ -10,9 +10,12 @@ const WEEK = 7 * 24 * 3600;
 
 const keyHash = (text) => ethers.sha256(ethers.toUtf8Bytes(text));
 
-async function setup({ zSigner = ethers.ZeroAddress } = {}) {
+/** A count, in the shape the contract takes. */
+const tally = (height, heldZat, gifts = 0, root = ethers.ZeroHash, passRoot = ethers.ZeroHash) => ({ height, heldZat, gifts, root, passRoot });
+
+async function setup({ zSigner = ethers.ZeroAddress, token = null } = {}) {
   const [organizer, sponsorA, sponsorB, cause1, cause2, poster, challenger, stranger, c1, c2, c3] = await ethers.getSigners();
-  const token = await (await ethers.getContractFactory('PracticeZec')).deploy();
+  token ??= await (await ethers.getContractFactory('PracticeZec')).deploy();
   const deadline = (await time.latest()) + WEEK;
   const counters = [c1, c2, c3];
   const hat = await (await ethers.getContractFactory('Hatful')).deploy(
@@ -21,15 +24,15 @@ async function setup({ zSigner = ethers.ZeroAddress } = {}) {
   await hat.addCause('Cause one', keyHash('uviewtest1one'), cause1.address, zSigner);
   await hat.addCause('Cause two', keyHash('uviewtest1two'), cause2.address, ethers.ZeroAddress);
   for (const s of [sponsorA, sponsorB]) {
-    await token.mint(s.address, 10n * ZEC);
+    await token.mint(s.address, 10n * 10n ** (await token.decimals()));
     await token.connect(s).approve(hat.target, ethers.MaxUint256);
   }
   return { organizer, sponsorA, sponsorB, cause1, cause2, poster, challenger, stranger, counters, token, hat, deadline };
 }
 
 /** Post a count and wait until it is final. Returns the post id. */
-async function accept(hat, poster, causeId, height, heldZat, gifts = 0, root = ethers.ZeroHash) {
-  await hat.connect(poster).postCount(causeId, height, heldZat, gifts, root, { value: BOND });
+async function accept(hat, poster, causeId, ...count) {
+  await hat.connect(poster).postCount(causeId, tally(...count), { value: BOND });
   const id = await hat.postTotal();
   await time.increase(WINDOW);
   await hat.finalize(id);
@@ -38,20 +41,20 @@ async function accept(hat, poster, causeId, height, heldZat, gifts = 0, root = e
 
 async function domain(hat) {
   const { chainId } = await ethers.provider.getNetwork();
-  return { name: 'Hatful', version: '1', chainId, verifyingContract: hat.target };
+  return { name: 'Hatful', version: '2', chainId, verifyingContract: hat.target };
 }
 
 const sortBySigner = (pairs) => pairs.sort((a, b) => (BigInt(a.address) < BigInt(b.address) ? -1 : 1)).map((p) => p.sig);
 
 /** Counter signatures for a count, sorted the way the contract wants them. */
-async function signCount(hat, signers, causeId, height, heldZat, gifts, root) {
+async function signCount(hat, signers, causeId, count) {
   const types = { Count: [
     { name: 'causeId', type: 'uint32' }, { name: 'height', type: 'uint64' }, { name: 'heldZat', type: 'uint64' },
-    { name: 'gifts', type: 'uint32' }, { name: 'root', type: 'bytes32' },
+    { name: 'gifts', type: 'uint32' }, { name: 'root', type: 'bytes32' }, { name: 'passRoot', type: 'bytes32' },
   ] };
   const d = await domain(hat);
   const pairs = [];
-  for (const s of signers) pairs.push({ address: s.address, sig: await s.signTypedData(d, types, { causeId, height, heldZat, gifts, root }) });
+  for (const s of signers) pairs.push({ address: s.address, sig: await s.signTypedData(d, types, { causeId, ...count }) });
   return sortBySigner(pairs);
 }
 
@@ -74,4 +77,4 @@ function zcashSign(privateKey, message, { compressed = true } = {}) {
 
 const zcashAddressOf = (privateKey) => ethers.computeAddress(new ethers.SigningKey(privateKey).publicKey);
 
-module.exports = { ZEC, BOND, WINDOW, RESOLVE, CLOSE_HEIGHT, WEEK, keyHash, setup, accept, signCount, signReject, zcashSign, zcashAddressOf };
+module.exports = { ZEC, BOND, WINDOW, RESOLVE, CLOSE_HEIGHT, WEEK, keyHash, tally, setup, accept, signCount, signReject, zcashSign, zcashAddressOf };
