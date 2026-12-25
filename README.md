@@ -85,6 +85,9 @@ Everything here is on public practice networks. `node scripts/check-proof.mjs` a
 | A giver's pass, asked for in the same browser | [`0xed6803f8e85af096ad4c323d6f741328a50a76af24bf74a95a12f3c559e0b1b2`](https://testnet.bscscan.com/tx/0xed6803f8e85af096ad4c323d6f741328a50a76af24bf74a95a12f3c559e0b1b2) |
 | A gift with no wallet, from the page's own button | Zcash payment [`cf532c96663b2231b209f2cf93aeef514ef23ad9d085548e95903764ab0c6fb5`](https://testnet.cipherscan.app/tx/cf532c96663b2231b209f2cf93aeef514ef23ad9d085548e95903764ab0c6fb5) |
 | A match locked by a sponsor | [`0x0ca88ba5d762ae6085eb4e77525f87c4afd97a14f5ebce1ee81669055a1ee8e7`](https://testnet.bscscan.com/tx/0x0ca88ba5d762ae6085eb4e77525f87c4afd97a14f5ebce1ee81669055a1ee8e7) |
+| A match locked from the real NoirWallet, on its BNB side | [`0x0f5f65377b27d3e7af45ead365ac78ad8b5466002605bf55fbe3bb9f8611c156`](https://testnet.bscscan.com/tx/0x0f5f65377b27d3e7af45ead365ac78ad8b5466002605bf55fbe3bb9f8611c156) |
+| A wrong count, posted on purpose: it said 9 gifts where there were none | [`0x7f934471591cc2cff3ccf945eca9f64c27c7980a75f9c4e82db355b37336d777`](https://testnet.bscscan.com/tx/0x7f934471591cc2cff3ccf945eca9f64c27c7980a75f9c4e82db355b37336d777) |
+| The same count, thrown out 64 seconds later. Its poster lost the bond | [`0xa886d3acfbbc9e11d289cc78542005f7b75411160f9e15e06ed89035b5797673`](https://testnet.bscscan.com/tx/0xa886d3acfbbc9e11d289cc78542005f7b75411160f9e15e06ed89035b5797673) |
 | The keeper's entry in the public list of agents | [`0x3191fff577f4a4ea000ddbe131a5c576518d8b0b5ad75f09c889e07a5952fbcc`](https://testnet.bscscan.com/tx/0x3191fff577f4a4ea000ddbe131a5c576518d8b0b5ad75f09c889e07a5952fbcc) |
 | A payout moved by the signature of the real NoirWallet, on our first round of 21 Dec 2026 | [`0x67d9fee1a2190484f110e40c7c3dce1993e90ac8c302487bf028af2c8df07313`](https://testnet.bscscan.com/tx/0x67d9fee1a2190484f110e40c7c3dce1993e90ac8c302487bf028af2c8df07313) |
 
