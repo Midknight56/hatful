@@ -23,12 +23,23 @@ const ECHO = 'https://api.ipify.org';
 // What Chrome asks by itself on every page with a form. No page can start it or stop it.
 const BROWSERS_OWN = { 'content-autofill.googleapis.com': "Chrome's own helper for form fields. The browser asks it, not the page" };
 const median = (list) => (list.length ? [...list].sort((a, b) => a - b)[Math.floor(list.length / 2)] : null);
-const timed = async (fn) => { const t = performance.now(); await fn(); return Math.round(performance.now() - t); };
-const addressFrom = async (send) => {
+// The mixnet loses an answer now and then. Then the question is asked again, and the report says how often.
+let lost = 0;
+const patient = async (fn) => {
+  for (let left = 3; ; left--) {
+    try { return await fn(); } catch (e) { if (!left) throw e; lost += 1; }
+  }
+};
+const timed = async (fn) => {
+  let ms;
+  await patient(async () => { const t = performance.now(); await fn(); ms = Math.round(performance.now() - t); });
+  return ms;
+};
+const addressFrom = (send) => patient(async () => {
   const text = (await (await send(ECHO, { signal: AbortSignal.timeout(45000) })).text()).trim();
   if (!/^(\d{1,3}\.){3}\d{1,3}$/.test(text)) throw new Error('the echo service gave no address');
   return text;
-};
+});
 const chainAsk = (url, method, params) => async (send) => {
   const res = await send(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }) });
   const answer = await res.json();
@@ -67,14 +78,17 @@ async function visitor(address, { rpc, board, tip }) {
     const asked = door.asked.map(({ host, mixnet, ms, bytes }) => ({ host, mixnet, ms, bytes }));
     const { ms: tunnelReadyMs } = await door.openTunnel();
     const send = await door.wayTo(echo);
-    const seen = (await (await send(echo)).text()).trim();
+    const patient = async (fn) => { for (let left = 3; ; left--) try { return await fn(); } catch (e) { if (!left) throw e; } };
+    const seen = await patient(async () => (await (await send(echo)).text()).trim());
     const job = [location.origin + '/api/job/none', {}];
     const timesOf = async (by, [url, init]) => {
       const list = [];
       for (let i = 0; i < runs; i++) {
-        const t = performance.now();
-        await (await by(url, init)).arrayBuffer();
-        list.push(Math.round(performance.now() - t));
+        list.push(await patient(async () => {
+          const t = performance.now();
+          await (await by(url, init)).arrayBuffer();
+          return Math.round(performance.now() - t);
+        }));
       }
       return list;
     };
@@ -155,11 +169,11 @@ async function report(net, address) {
   const mixnet = await startMixnet();
   console.log(`tunnel ready after ${mixnet.setupMs} ms`);
   const provider = new ethers.JsonRpcProvider(cfg.rpc, cfg.chainId, { staticNetwork: true }); // it uses the mixnet now
-  const [old] = await provider.getLogs({ address: chain.hatful, fromBlock: chain.fromBlock, toBlock: chain.fromBlock + 900 });
-  const sent = ethers.Transaction.from(await provider.getTransaction(old.transactionHash));
+  const [old] = await patient(() => provider.getLogs({ address: chain.hatful, fromBlock: chain.fromBlock, toBlock: chain.fromBlock + 900 }));
+  const sent = ethers.Transaction.from(await patient(() => provider.getTransaction(old.transactionHash)));
   if (sent.hash !== old.transactionHash) throw new Error('the old transaction could not be put together again');
   const light = (use) => (send) => use(new LightServer({ url: lightServer, fetch: send }));
-  const tip = await new LightServer({ url: lightServer, fetch: mixnet.mixFetch }).tip();
+  const tip = await patient(() => new LightServer({ url: lightServer, fetch: mixnet.mixFetch }).tip());
   const known = fs.existsSync(root(`data/${net}/notes.json`)) ? JSON.parse(fs.readFileSync(root(`data/${net}/notes.json`), 'utf8')).notes.find((n) => n.gift) : null;
   const flows = [
     { what: 'BNB Chain: read the round contract', ask: chainAsk(cfg.rpc, 'eth_call', [board, 'latest']) },
@@ -183,7 +197,7 @@ async function report(net, address) {
   // ---- the control: one direct call on purpose. The watch must see it. ----
   mixnet.setPhase('control');
   const chainHost = new URL(cfg.rpc).hostname;
-  await flows[0].ask(globalThis.fetch);
+  await patient(() => flows[0].ask(globalThis.fetch));
   const caught = mixnet.connections.some((c) => c.phase === 'control' && c.host === chainHost);
 
   // ---- the same calls direct, to compare ----
@@ -205,7 +219,7 @@ async function report(net, address) {
   }
   const others = Object.keys(seenBy.hosts).filter((h) => h !== seenBy.own && !/(^|\.)nymtech\.net$/.test(h));
   const data = {
-    made: new Date().toISOString(), network: net, round: chain.hatful, node: process.version, runs: RUNS, page: address,
+    made: new Date().toISOString(), network: net, round: chain.hatful, node: process.version, runs: RUNS, askedAgain: lost, page: address,
     keeper: {
       tunnelReadyMs: mixnet.setupMs, tunnel, around: around.map((c) => `${c.host}:${c.port}`), controlCaught: caught,
       echo: { mixnet: keeperSeen, differs: keeperSeen !== real }, flows: flows.map(({ what, mixnet: m, direct }) => ({ what, mixnet: m, direct })),
@@ -277,7 +291,7 @@ function inWords(d, cfg, lightServer, good) {
     ...(life ? [`The keeper has kept a record of every call since the round began: **${n(total)} calls through the Nym mixnet, ${life.around.length} around it.**`, ''] : []),
     '## 1. Every flow and its route',
     '',
-    'Three programs make calls.',
+    'Three programs make calls. **Mixnet** means through Nym. **Clearnet** means direct. Part 6 explains each clearnet exception.',
     ...table(['Who asks', 'What', 'Where', 'Route', 'What the other side could learn without the mixnet'], [
       ['Keeper', 'Read the round, post counts, make them final, give passes', code(chainHost), 'mixnet', 'Which network address runs the count, and which person it belongs to'],
       ['Keeper', 'Read every new block, and each payment to a cause', code(zcashHost), 'mixnet', 'Which hidden payments belong to a cause. The question alone gives it away'],
@@ -286,8 +300,8 @@ function inWords(d, cfg, lightServer, good) {
       ["Visitor's browser", 'Is this payment really on Zcash?', code(zcashHost), 'mixnet', 'The same, on the Zcash side'],
       ["Visitor's browser", 'Drop a practice gift, lock a match, move a payout, send the proof for a pass', code(own), 'mixnet', 'Which network address is behind this gift, this match or this pass'],
       ['House wallet', 'Read blocks and send practice gifts', code(d.houseWallet?.lightServer ?? 'its Zcash server'), 'mixnet', 'Which network address sent a gift'],
-      ["Visitor's browser", 'Load the page and its files, its news and the public block list', code(own), '**direct**', 'Only that somebody opened the page. See part 6'],
-      ['Keeper and browser', "The tunnel's own two connections", '`validator.nymtech.net` and an entry gateway', '**direct**', 'Only that somebody uses Nym. See part 6'],
+      ["Visitor's browser", 'Load the page and its files, its news and the public block list', code(own), '**clearnet**', 'Only that somebody opened the page. See part 6'],
+      ['Keeper and browser', "The tunnel's own two connections", '`validator.nymtech.net` and an entry gateway', '**clearnet**', 'Only that somebody uses Nym. See part 6'],
     ]),
     ...(life ? [
       "## 2. The keeper's own record",
@@ -337,7 +351,7 @@ function inWords(d, cfg, lightServer, good) {
     ] : []),
     `## 5. Latency`,
     '',
-    `The middle of ${d.runs} runs, in the same minute, from the same computer.`,
+    `The middle of ${d.runs} runs, in the same minute, from the same computer.${d.askedAgain ? ` The mixnet lost ${d.askedAgain} ${d.askedAgain === 1 ? 'answer' : 'answers'} in this check, and each was asked again.` : ''}`,
     ...table(['Flow', 'Mixnet', 'Direct'], [
       ...d.keeper.flows.map((f) => [`Keeper. ${f.what}`, `${n(median(f.mixnet))} ms`, `${n(median(f.direct))} ms`]),
       ...d.visitor.flows.map((f) => [`Visitor's browser. ${f.what}`, `${n(median(f.mixnet))} ms`, f.direct.length ? `${n(median(f.direct))} ms` : 'not measured']),
@@ -345,7 +359,9 @@ function inWords(d, cfg, lightServer, good) {
     ]),
     `The tunnel opens once for each start: ${n(d.keeper.tunnelReadyMs)} ms for the keeper, ${n(d.visitor.tunnelReadyMs)} ms in the browser.`,
     '',
-    `Nobody waits for the keeper: it counts beside a Zcash chain that makes a block about every 25 seconds. A visitor's first private answer came ${sec(d.visitor.firstAnswerMs)} after the press, because the tunnel and the connection inside it open first. The page begins with both when the sheet to give opens, so most of that time passes while the visitor reads. After that an answer takes about ${sec(median(d.visitor.flows[0].mixnet))}.`,
+    `Nobody waits for the keeper: it counts beside a Zcash chain that makes a block about every 25 seconds. A visitor's first private answer came ${sec(d.visitor.firstAnswerMs)} after the press, because the tunnel and the connection inside it open first. On a computer the page begins with both when the mouse moves over a cause, and on a phone when the sheet to give opens. So most of that time passes while the visitor reads. After that an answer takes about ${sec(median(d.visitor.flows[0].mixnet))}.`,
+    '',
+    '**All questions to one server share one connection.** A new connection inside the mixnet took 5 to 11 seconds, and several at once slowed each other. An open one answered in about 0.6 seconds. So the page puts its questions to one server in a line, and opens a second connection only when more than 8 wait (`count/lanes.mjs`).',
     '',
     '**The name of a server is looked up inside the tunnel too.** The library asks Quad9 first, and Quad9 refused 3 of 4 questions that came out of the mixnet. That cost up to 8 seconds each time. With Cloudflare\'s resolver first, a new name took 2.6 to 3.7 seconds, and not 10.5 to 12.1 (three runs each, 25 Dec 2026).',
     '',
@@ -357,8 +373,8 @@ function inWords(d, cfg, lightServer, good) {
       ['No cover traffic', '0.02 MB', '569 ms', 'nobody'],
     ]),
     '',
-    '## 6. What stays outside the mixnet, and why',
-    ...table(['Flow', 'Why it is direct'], [
+    '## 6. The clearnet exceptions, and why',
+    ...table(['Flow', 'Why it is clearnet'], [
       ["The tunnel's own connections", 'The client must reach the mixnet first. The gateway sees who connects, not what is asked or where it goes.'],
       ['The page, its files, its news and the public block list', `Every visitor loads the same files at the same point, and the list holds every block of the round. So loading it says nothing about any gift. It is also the one big load: ${blocks ? `${sec(median(blocks.mixnet))} for 20 blocks through the mixnet, ${sec(median(blocks.direct))} direct (part 5), and a round has thousands of blocks` : 'a round has thousands of blocks'}.`],
       ["The giver's own wallet", 'NoirWallet or any other Zcash wallet sends the gift by itself. Our page never sees that traffic, so it cannot route it. A giver can send it through NymVPN or Tor.'],

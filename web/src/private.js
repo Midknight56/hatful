@@ -27,7 +27,7 @@ export async function warm(round, ...what) {
   const first = {
     page: [location.origin, async () => (await wayTo(location.origin))(`${location.origin}/api/job/none`)],
     chain: [round.chain.rpc, async () => (await chain(round)).runner.provider.getBlockNumber()],
-    zcash: [round.zcash.lightServer, async () => new LightServer({ url: round.zcash.lightServer, fetch: await wayTo(round.zcash.lightServer) }).tip()],
+    zcash: [round.zcash.lightServer, async () => new LightServer({ url: round.zcash.lightServer, fetch: await readerOf(round.zcash.lightServer) }).tip()],
   };
   await Promise.allSettled(what.map((w) => first[w]).filter(([url]) => url && !isHere(url)).map(([, ask]) => ask()));
 }
@@ -44,6 +44,16 @@ export async function wayTo(url, say) {
   return throughMixnet;
 }
 
+/** A question that only reads is asked again when its answer got lost on the way. A job never is: see `job` in app.js. */
+async function readerOf(url, say) {
+  const send = await wayTo(url, say);
+  return async (...question) => {
+    for (let left = 2; ; left--) {
+      try { return await send(...question); } catch (e) { if (!left) throw e; }
+    }
+  };
+}
+
 function noted(send, mixnet) {
   return async (url, init) => {
     const line = { host: new URL(url).host, mixnet, at: Date.now(), ms: null, bytes: 0 };
@@ -57,7 +67,7 @@ function noted(send, mixnet) {
 }
 
 async function chain(round, say) {
-  const send = await wayTo(round.chain.rpc, say);
+  const send = await readerOf(round.chain.rpc, say);
   const request = new FetchRequest(round.chain.rpc);
   request.getUrlFunc = async (req) => {
     const res = await send(req.url, { method: req.method, headers: req.headers, body: req.body ?? undefined });
@@ -120,7 +130,7 @@ export async function countRound(round, { say = () => {}, step = () => {} } = {}
   });
 
   say('Asking an independent Zcash server for each payment…');
-  const server = new LightServer({ url: round.zcash.lightServer, fetch: await wayTo(round.zcash.lightServer, say) });
+  const server = new LightServer({ url: round.zcash.lightServer, fetch: await readerOf(round.zcash.lightServer, say) });
   const missing = await confirm({ counter: await loadCounter(wasm), server, causes, gifts, atOnce: 40, say: (n) => say(`Asking an independent Zcash server for each payment… ${n}`) });
   return { ...book.read, readMs, from: round.zcash.from, to: book.next - 1, gifts: gifts.length, causes: same, missing };
 }
