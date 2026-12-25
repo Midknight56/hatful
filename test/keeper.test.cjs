@@ -62,6 +62,19 @@ describe('the keeper: counts gifts and keeps the round honest', () => {
     expect(await token.balanceOf(cause1.address)).to.equal((ZEC * 3n) / 4n);
   });
 
+  it('fetches its own bonds from the contract when three are free', async () => {
+    const { tick, zcash, hat, poster } = await world();
+    zcash.payments.cause1 = [];
+    for (let i = 1; i <= 3; i += 1) {
+      zcash.tip = 99 + i;
+      zcash.payments.cause1.push(gift(TX(i), 0.1, 99 + i));
+      await tick();
+      await time.increase(WINDOW);
+      expect((await tick()).map((d) => d.what)).to.deep.equal(['make the count final', ...(i === 3 ? ['take the bonds back'] : [])]);
+    }
+    expect(await hat.bondOwed(poster.address)).to.equal(0);
+  });
+
   it('challenges a count that is too high, and the liar loses the bond', async () => {
     const { tick, zcash, hat, token, cause1, stranger, poster } = await world();
     zcash.payments.cause1 = [gift(TX(1), 0.5, 100)];

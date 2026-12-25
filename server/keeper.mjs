@@ -26,6 +26,7 @@ export class Keeper {
     Object.assign(this, { hat, poster, counters, causes, zcash, clock, log });
     this.write = hat.connect(poster);
     this.state = { tip: 0, rules: null, causes: [], updatedAt: 0 };
+    this.bondsFree = true; // look once at the start, and after each count that gives a bond back
   }
 
   async sign(types, value) {
@@ -48,6 +49,7 @@ export class Keeper {
       if (!job) continue;
       try {
         const receipt = await (await job.send()).wait();
+        this.bondsFree ||= Boolean(job.frees);
         did.push({ cause: cause.id, what: job.what, tx: receipt.hash });
         this.log(`cause ${cause.id}: ${job.what} (${receipt.hash})`);
       } catch (e) {
@@ -56,9 +58,26 @@ export class Keeper {
         this.log(`cause ${cause.id}: could not ${job.what}: ${e.shortMessage || e.message}`);
       }
     }
+    if (this.bondsFree) await this.takeBonds(board.bond, did);
     if (did.length) board = await this.hat.board();
     this.state = this.view(board, tip, now);
     return did;
+  }
+
+  /** A final count gives its bond back. It waits in the contract, so the keeper fetches it, three or more at once: one fee for many. */
+  async takeBonds(bond, did) {
+    try {
+      const owed = await this.hat.bondOwed(await this.poster.getAddress());
+      if (owed >= 3n * bond) {
+        const receipt = await (await this.write.withdrawBond()).wait();
+        did.push({ cause: 0, what: 'take the bonds back', tx: receipt.hash });
+        this.log(`take the bonds back (${receipt.hash})`);
+      }
+      this.bondsFree = false;
+    } catch (e) {
+      this.poster.reset?.();
+      this.log(`could not take the bonds back: ${e.shortMessage || e.message}`);
+    }
   }
 
   /** The one thing to do now for a cause, or null. */
@@ -83,14 +102,14 @@ export class Keeper {
     if (status === 'waiting' && open && !right) {
       return { what: 'challenge a count that does not match', send: () => this.write.challenge(id, { value: board.bond }) };
     }
-    if (status === 'waiting' && !open && right) return { what: 'make the count final', send: () => this.write.finalize(id) };
+    if (status === 'waiting' && !open && right) return { what: 'make the count final', frees: true, send: () => this.write.finalize(id) };
     if (status === 'challenged' && !truth) {
       const sigs = await this.sign(REJECT_TYPES, { postId: id });
-      return { what: 'throw out a count for a block that does not exist', send: () => this.write.resolveInvalid(id, sigs) };
+      return { what: 'throw out a count for a block that does not exist', frees: true, send: () => this.write.resolveInvalid(id, sigs) };
     }
     if (status === 'challenged') {
       const sigs = await this.sign(COUNT_TYPES, { causeId, ...truth });
-      return { what: "settle the challenge with the counters' count", send: () => this.write.resolve(id, truth, sigs) };
+      return { what: "settle the challenge with the counters' count", frees: true, send: () => this.write.resolve(id, truth, sigs) };
     }
     return null;
   }
