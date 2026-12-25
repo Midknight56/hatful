@@ -1,6 +1,6 @@
 # Hatful
 
-In 2026 the Tor Project ran a giving round for internet freedom projects. 580 people made 662 gifts, and sponsors added $174,536 on top. Zcash Community Grants was one of the sponsors. To show a public count of every gift, the round had to take Zcash in the open. Its fundraising director wrote on the Zcash forum: "we needed to use unshielded ZEC". The same thread says: "It's clear people want this kind of privacy for donation campaigns."
+In 2026 the Tor Project ran a giving round for internet freedom projects. 580 people made 662 gifts, and sponsors added $174,536 on top. A public page showed every gift and the totals. People with Zcash had asked to give in private. But the page could only count gifts it could see, so the round had to take Zcash in the open. The fundraising director wrote on the Zcash forum that a public count of hidden gifts is possible, that it needs "significant engineering effort", and that the team had no capacity for it.
 
 Sources: [Tor Project, results of the round](https://blog.torproject.org/funding-internet-freedom-together/) and [the round's thread on the Zcash forum](https://forum.zcashcommunity.com/t/grant-proposal-using-zcash-in-an-internet-freedom-crowdfunding-campaign/55538).
 
@@ -8,73 +8,128 @@ Sources: [Tor Project, results of the round](https://blog.torproject.org/funding
 
 **Give in secret. Anyone can count the total. A locked match doubles it.**
 
-Hatful is a giving round for people who raise money for a cause.
+Hatful is that page. It is for people who raise money for a cause, and it joins Zcash, BNB Chain and the Nym mixnet.
 
-1. A sponsor locks match money for one cause in a contract on BNB Chain. It is locked money, not a promise.
-2. A giver pays hidden ZEC to that cause on Zcash, with NoirWallet through the Zcash Wallet Adapter, or with any Zcash wallet. The gift has no name on it.
-3. The cause publishes a counting key. With it, anyone can add up the gifts. Nobody can spend them with it.
-4. Each counted gift unlocks the same amount of match, and the contract pays it to the cause. What is still locked at the end goes back to the sponsor.
+1. **A sponsor locks a match** for one cause in a contract on BNB Chain. It is locked money, not a promise.
+2. **A giver pays hidden ZEC** on Zcash, with NoirWallet through the Zcash Wallet Adapter, or with any Zcash wallet. The gift has no name on it.
+3. **Anyone counts.** The cause publishes a counting key. It adds up the gifts, and it cannot spend them.
+4. **Each counted gift unlocks the same amount of match.** The contract pays it to the cause. The rest goes back to the sponsor.
+5. **The giver can prove it.** A zero knowledge proof says "one of these gifts is mine", and a contract on BNB Chain gives a pass for it. Nobody learns which gift.
 
 ZEC stays native on Zcash. No bridge and no keeper holds anyone's coins.
 
+**Open it: https://hatful.pages.dev** You need no wallet. Press "Give", then "Drop a practice gift". A real hidden payment goes out on the Zcash practice network, and you can watch it until BNB Chain counts it.
+
 ## Judging criteria at a glance
 
-Track: Shielded Labs x NoirWallet, Bringing ZEC to BNB Chain.
+### Shielded Labs x NoirWallet, Bringing ZEC to BNB Chain
 
-**Functionality.** One complete flow runs from a hidden ZEC gift to a payout on a contract. A real hidden gift of 0.0005 ZEC on the Zcash practice network (payment `092776bbb98084be4cc769f347276a824464ca21f1624b7b89664f177aec76ee`, block 4,770,827) was counted, posted to the contract on the BNB practice network (round `0xf5232140614353906A269Ec69245ed53a018ED88`, count `0xb75964f9e19070c03f04e4589e83085e3078998b68751fd7b85d8438a73ee498`) and matched one for one there (payout `0x0ed11ccca6a7db8179662f16217f4ade81d6b067f0067120772d65bc5d273f53`). A second real gift came from NoirWallet through the page (payment `5a0ec0961149bfa2bf6a442c9e2da3bedabb6d69bc0dae1b659b016847f1b3cd`) and was matched the same way (payout `0xd264cc68997ef3e49b51183ed32a5eff84da6bd72548cea5749ecf83877aa02e`). 30 contract and keeper tests, 9 counting tests and 20 browser checks pass. Check it: [`contracts/Hatful.sol`](contracts/Hatful.sol), [`server/keeper.mjs`](server/keeper.mjs), [`e2e/run.mjs`](e2e/run.mjs).
+**Functionality.** The whole flow runs on a public page: a hidden ZEC gift, a count on BNB Chain, the match paid, a pass for the giver. On 25 Dec 2026 the real NoirWallet sent a gift through the page in 24 seconds. Its count was on BNB Chain less than a minute later, and the match was paid about two minutes after that. Every payment and transaction number is in [Proof](#proof). Check it: [`contracts/Hatful.sol`](contracts/Hatful.sol), [`server/keeper.mjs`](server/keeper.mjs), [`e2e/noir-real.mjs`](e2e/noir-real.mjs).
 
-**ZEC adoption.** A giver uses hidden ZEC the way it is meant to be used, and a fundraiser can still show a public total. That is the thing the round above could not do. The page pays through the Zcash Wallet Adapter for NoirWallet. Check it: [`web/src/wallet.js`](web/src/wallet.js), [`count/gifts.mjs`](count/gifts.mjs).
+**ZEC adoption.** ZEC gets a use that it did not have: hidden gifts that a fundraiser can still count in public. That is what the round above needed. Check it: [`web/src/wallet.js`](web/src/wallet.js), [`counter/src/lib.rs`](counter/src/lib.rs).
 
-**BNB Chain value.** BNB Chain does the one job that hidden ZEC cannot do: it holds money and pays it by a rule that everyone can read. Sponsors bring match money to BNB Chain, and each count is a BNB Chain transaction. The contract also checks a text signed by a Zcash wallet by itself, so a cause can move its payout with no BNB and no BNB wallet. The real NoirWallet did this through the page, and again on the BNB practice network: transaction `0x67d9fee1a2190484f110e40c7c3dce1993e90ac8c302487bf028af2c8df07313`. Check it: [`contracts/lib/ZcashMessage.sol`](contracts/lib/ZcashMessage.sol).
+**BNB Chain value.** Hidden ZEC cannot be locked by a rule. BNB Chain can lock money and pay it by a rule that everyone can read. So sponsors bring their match to BNB Chain, in any BEP-20 token, the ZEC token on BNB Chain included. Each count and each pass is a BNB Chain transaction. The contract also checks a text signed by a Zcash wallet, so a cause gets its match with no BNB and no BNB wallet. Check it: [`contracts/lib/ZcashMessage.sol`](contracts/lib/ZcashMessage.sol), [`contracts/GiverPass.sol`](contracts/GiverPass.sol).
 
-**User experience.** A giver picks one of three sizes and approves once in the wallet. The gift shows on the page in about 30 seconds. Every screen is measured on six sizes from 360 x 740 to 1920 x 1080. Check it: [`web/`](web), [`e2e/run.mjs`](e2e/run.mjs).
+**User experience.** A giver picks one of three sizes and approves in the wallet. The gift slip changes from "sent" to "in a Zcash block" to "counted on BNB Chain" by itself. Every screen is measured on six sizes, from 360 x 740 to 1920 x 1080. Check it: [`web/app.js`](web/app.js), [`e2e/run.mjs`](e2e/run.mjs).
 
-**Adoption potential.** The need is written down by a named organizer, in the first section above. Any round that locks its match on BNB Chain can use it for givers who will not give in public.
+**Adoption potential.** A named organizer asked for this in public, and said that future rounds will look at it again. A round is cheap. At the fee price of BNB Chain's main network on 25 Dec 2026 (0.05 gwei), all contracts of a round cost about 0.00054 BNB. One count, posted and made final, costs about 0.000017 BNB. Any cause can run a round without us, because the count needs only public data.
 
-Track: Nym, Network Privacy for Wallets, Apps and Agents.
+### Nym, Network Privacy for Wallets, Apps and Agents
 
-**Network flow coverage.** The keeper is the agent that counts gifts and posts the count on BNB Chain. Its calls to BNB Chain go through the Nym mixnet. So does the link of its wallet server to the Zcash light server, where it reads the gifts: that makes it a hidden pool client that protects its network data. The report lists every outbound flow and gives a reason for each one that is still on the clearnet. Check it: [`docs/ROUTING-REPORT.md`](docs/ROUTING-REPORT.md), [`server/mixnet.mjs`](server/mixnet.mjs).
+**Network flow coverage (30%).** Seven flows go through the Nym mixnet: everything the keeper asks or sends (BNB Chain, Zcash, the public page), everything a visitor does on the page (questions to BNB Chain and Zcash, gifts, matches, passes), and the house wallet's link to Zcash. Two stay on the clearnet, each with its reason: loading the page, which is the same for everybody, and the tunnel's own two connections. Check it: [`docs/ROUTING-REPORT.md`](docs/ROUTING-REPORT.md), [`web/src/tunnel.js`](web/src/tunnel.js), [`server/mixnet.mjs`](server/mixnet.mjs).
 
-**Routing report.** All four parts come from one real run on the BNB practice network: the echo service saw another address through the mixnet, no call went around the tunnel, a direct call made on purpose was caught, and four flows are timed both ways (about 0.5 to 0.8 s through the mixnet, about 0.08 s direct). Make it again with `node scripts/routing-report.mjs bscTestnet`.
+**Routing report (25%).** One command makes the whole report from the live page: the address that an echo service sees, a bypass check with a control that must be caught, and times for ten flows both ways. 8 of 8 checks pass. The report also found a side door that we did not know, and we shut it. Make it again: `node scripts/routing-report.mjs bscTestnet https://hatful.pages.dev`.
 
-**End to end functionality on BNB Chain.** The same keeper runs the whole round: it posts counts, challenges wrong ones and makes them final. With `HATFUL_MIXNET=1` it stops if one call ever goes around the mixnet. The round on the BNB practice network is the next step, so this part is not shown there yet.
+**End to end functionality on BNB Chain (25%).** The keeper is an agent. It reads hidden gifts, posts counts with a bond, challenges wrong ones, makes them final and hands in passes, all on BNB Smart Chain Testnet and all through the mixnet. If one call ever goes around the mixnet, it stops. Check it: [`server/round.mjs`](server/round.mjs), [`e2e/public.mjs`](e2e/public.mjs).
 
-**Use of the BNB stack.** The round is one contract on BNB Smart Chain, read and written through its public RPC.
+**Use of the BNB stack (20%).** The match is a BEP-20 token. The giver's pass is a BEP-721 token that cannot move (ERC-5192). The keeper is agent 3450 in BNB Chain's public list of agents (ERC-8004), and the list names the wallet that posts the counts. BNB Chain's built in curve checks verify the zero knowledge proof and the Zcash signature. Check it: [`server/agent.mjs`](server/agent.mjs), [`scripts/recount.mjs`](scripts/recount.mjs).
 
 ## Try it
 
+On the page, with no wallet: give a practice gift, lock a match, press "Count the round in my browser", and ask for your pass when the gift is counted.
+
+With NoirWallet: switch on Testnet Mode, take [free practice ZEC](https://faucet.testnet.valargroup.dev), press "Give" and "Pay with NoirWallet".
+
+On your own computer, with Node 22.17 or newer:
+
 ```bash
 npm install
-npm test
-npm run e2e
 npm run demo
 ```
 
-`npm run demo` opens the page on http://localhost:4880. The full steps are in [`docs/RUN.md`](docs/RUN.md).
+That runs a whole round on http://localhost:4880, with a local test chain. [`docs/RUN.md`](docs/RUN.md) has every step up to your own round on the BNB practice network and your own public page.
 
-## What works today
+Count the live round again, with no key and no trust in us:
 
-- The match contract with its rules: each cause has its own match, a count can be challenged, and sponsors get back what no gift unlocked.
-- Real hidden gifts on the Zcash practice network, from NoirWallet and from a house wallet, read by a counter that holds only public counting keys.
-- A giver can ask the contract if one gift is inside the accepted count.
-- A cause moves its payout by signing one line of text in its Zcash wallet. The real NoirWallet signed, and the contract accepted the signature by itself.
-- A cheater who posts a count that is too high loses the bond and unlocks nothing.
+```bash
+npx hardhat compile
+node scripts/recount.mjs bscTestnet
+```
 
-## What does not work yet
+## Proof
 
-- The page has no public web address yet. The round on the BNB practice network has two causes so far.
-- A visitor cannot yet recount the gifts inside the browser. A second server can.
-- Sponsors use a house account on the page. Their own BNB wallet is next.
-- Network privacy covers the keeper: its calls to BNB Chain and its link to the Zcash light server. The giver's own check on the page is not routed yet.
+Everything here is on public practice networks. `node scripts/check-proof.mjs` asks both chains for every number in this table.
 
-## Who is trusted, and what still shows
+| What | Where to look |
+|---|---|
+| The round: locked matches and counts | contract [`0x9c97B57Ff4d72cd38A49a52D2D89096b1E09BD5C`](https://testnet.bscscan.com/address/0x9c97B57Ff4d72cd38A49a52D2D89096b1E09BD5C) |
+| The giver's pass | contract [`0x5be55202450B9e3b70ECcD9DF2B28e7f19Cf1800`](https://testnet.bscscan.com/address/0x5be55202450B9e3b70ECcD9DF2B28e7f19Cf1800) |
+| The match token (practice) and the proof checker (Semaphore) | contracts [`0x061Fdd60b44AfEFb0FbB99fEE97626B660C90Ae1`](https://testnet.bscscan.com/address/0x061Fdd60b44AfEFb0FbB99fEE97626B660C90Ae1) and [`0x4A4ACA74Ecf18d3B3ea2Cd9636E082C3691B9Ab8`](https://testnet.bscscan.com/address/0x4A4ACA74Ecf18d3B3ea2Cd9636E082C3691B9Ab8) |
+| A hidden gift from the real NoirWallet, through the public page | Zcash payment [`7697a667864efa25e0947dbf1e9ba7e27dce0957eb01d1670e4a1e11b53283ed`](https://testnet.cipherscan.app/tx/7697a667864efa25e0947dbf1e9ba7e27dce0957eb01d1670e4a1e11b53283ed) |
+| The count with that gift | [`0xb73a40635eb3cff28421565dd042464c5a2fe58d361b777439bbe92c1d673293`](https://testnet.bscscan.com/tx/0xb73a40635eb3cff28421565dd042464c5a2fe58d361b777439bbe92c1d673293) |
+| The count made final, and the match paid | [`0x829b524053b283604fe19f4d4358c4a2724d3eb8d90af46a1a0e3f438d9be356`](https://testnet.bscscan.com/tx/0x829b524053b283604fe19f4d4358c4a2724d3eb8d90af46a1a0e3f438d9be356) |
+| A giver's pass, asked for in the same browser | [`0xed6803f8e85af096ad4c323d6f741328a50a76af24bf74a95a12f3c559e0b1b2`](https://testnet.bscscan.com/tx/0xed6803f8e85af096ad4c323d6f741328a50a76af24bf74a95a12f3c559e0b1b2) |
+| A gift with no wallet, from the page's own button | Zcash payment [`cf532c96663b2231b209f2cf93aeef514ef23ad9d085548e95903764ab0c6fb5`](https://testnet.cipherscan.app/tx/cf532c96663b2231b209f2cf93aeef514ef23ad9d085548e95903764ab0c6fb5) |
+| A match locked by a sponsor | [`0x0ca88ba5d762ae6085eb4e77525f87c4afd97a14f5ebce1ee81669055a1ee8e7`](https://testnet.bscscan.com/tx/0x0ca88ba5d762ae6085eb4e77525f87c4afd97a14f5ebce1ee81669055a1ee8e7) |
+| The keeper's entry in the public list of agents | [`0x3191fff577f4a4ea000ddbe131a5c576518d8b0b5ad75f09c889e07a5952fbcc`](https://testnet.bscscan.com/tx/0x3191fff577f4a4ea000ddbe131a5c576518d8b0b5ad75f09c889e07a5952fbcc) |
+| A payout moved by the signature of the real NoirWallet, on our first round of 21 Dec 2026 | [`0x67d9fee1a2190484f110e40c7c3dce1993e90ac8c302487bf028af2c8df07313`](https://testnet.bscscan.com/tx/0x67d9fee1a2190484f110e40c7c3dce1993e90ac8c302487bf028af2c8df07313) |
 
-- The count: nobody. The counting keys are public, so anyone can count again. A wrong count can be challenged, and its poster loses the bond.
-- A challenge is settled by three named counters. Two must agree. In a practice round we hold their keys.
-- The amount and the time of every gift are public. That is the price of a public count. So gifts come in a few fixed sizes.
-- A cause can give to itself, and nobody can see that. The count proves that gifts arrived, not who sent them. So a sponsor should lock a match only for a cause it trusts.
-- The match follows the highest balance a cause was seen to hold. A coin that goes out and comes back unlocks nothing new.
+**A second opinion.** Our counter is our own program. So we asked another one, written by other people: the Zcash wallet server `zecd`. It gave the same answer in 7 of 7 counts: [`docs/second-opinion.json`](docs/second-opinion.json).
+
+## Who can see what
+
+| Who looks | What they see | What they do not see |
+|---|---|---|
+| Anybody, with the public counting key | The amount and the block of each gift, and a random number in its sealed note | Who sent it. The key shows no sender |
+| A reader of BNB Chain | How many gifts, their sum, a fingerprint of the list, the match paid | Which gift belongs to which pass |
+| The public servers of BNB Chain and Zcash | A question from a mixnet exit | The network address of the person who asks |
+| The host of our page | Which network address loaded the page, as on every website, and jobs that come from a mixnet exit | Which visitor a job belongs to. When only one person is on the page, a guess by time is easy |
+| The Nym entry gateway | That your network address uses Nym | What you ask, and where it goes |
+| The cause | What anybody sees | Who gave |
+
+**What still shows, on purpose.** The amount and the time of every gift are public. That is the price of a public count, so gifts come in three fixed sizes. A pass hides a giver among the givers of the same cause, so it is wise to wait for more gifts.
+
+## How the count stays honest
+
+- Anyone may post a count, with a bond. Anyone may challenge it, with the same bond. The loser pays the winner.
+- Three named counters settle a challenge, and two must agree. In this practice round we hold their keys. In a real round they are people from outside.
+- The match follows the balance a cause was seen to hold. A coin that goes out and comes back unlocks nothing new.
+- Every visitor can count the round again in the browser, from the Zcash blocks themselves. The page then asks BNB Chain and an independent Zcash server if they say the same.
+- **What it cannot do:** a cause can give to itself, and nobody can see that. The count proves that gifts arrived, not who sent them. So a sponsor should lock a match only for a cause it trusts.
+
+## How it is built
+
+| Piece | Made with | Where |
+|---|---|---|
+| Match contract and pass contract | Solidity, OpenZeppelin, Semaphore version 4, Hardhat | [`contracts/`](contracts) |
+| Counter: opens hidden gifts with the counting key. One file of 0.6 MB for the browser and the keeper | Rust, the Zcash project's `orchard` library, WebAssembly | [`counter/`](counter) |
+| Gifts, signatures, wallet | Zcash Wallet Adapter, NoirWallet | [`web/src/wallet.js`](web/src/wallet.js) |
+| Private questions | Nym `mix-fetch` in the browser and the keeper, Nym's SOCKS client for the house wallet | [`web/src/tunnel.js`](web/src/tunnel.js), [`server/mixnet.mjs`](server/mixnet.mjs) |
+| Proof for a pass, made in the browser | Semaphore, snarkjs | [`count/passes.mjs`](count/passes.mjs) |
+| Keeper | Node.js, ethers | [`server/`](server) |
+| Public page and its desk | Cloudflare Pages, one Worker, one Durable Object | [`relay/`](relay) |
+| Practice wallets, second opinion | `zecd` | [`scripts/zcash/`](scripts/zcash) |
+
+## The checks
+
+`npm test` runs 37 contract and keeper tests and 33 counting tests. `npm run e2e` runs 58 checks in a hidden browser: the page with invented gifts, the count of real recorded Zcash blocks with a server that lies, and the public page with its desk. `npm run test:counter` runs the 4 tests of the counter in Rust.
+
+## What is not there yet
+
+- It runs on practice networks. For real money the contracts need an audit, and the three counters must be people from outside.
+- A pass needs a gift with our note in it. The page and NoirWallet write it by themselves. From another wallet you copy one line.
+- The first private answer takes about 20 seconds when you press at once, because the tunnel opens first. After that an answer takes about one second.
 
 ## Licence
 
-MIT. See [`LICENSE`](LICENSE).
+MIT, see [`LICENSE`](LICENSE). The page also loads `snarkjs` as its own unchanged file under GPL 3.0, with its licence beside it. The proof files in `web/pass` come from the Semaphore project (MIT).

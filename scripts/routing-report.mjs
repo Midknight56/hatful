@@ -387,6 +387,7 @@ function inWords(d, cfg, lightServer, good) {
     '- The keeper check sees new connections. It does not see UDP, and not a tunnel connection that is used again.',
     "- The browser check reads the browser's own log. A browser extension could still talk by itself.",
     '- The mixnet hides who asks. It does not hide a transaction that is on BNB Chain: that is public by design.',
+    '- Our own host sees a job come out of the mixnet, and it sees who loads the page. When only one person is on the page, it can guess by time whose job that is. More visitors at once make the guess worse.',
     '',
     `Overall: **${good ? 'PASS' : 'FAIL'}**`,
     '',

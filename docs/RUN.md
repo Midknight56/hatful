@@ -19,7 +19,9 @@ The keeper reads a public light server of the Zcash practice network and counts 
 ## The checks
 ```bash
 npm test        # contracts, keeper, counter, and the public words
-npm run e2e     # three play-throughs in a hidden browser
+npm run e2e     # three automated visits in a hidden browser
+npm run check:proof    # asks both chains for every number in the README
+npm run test:counter   # the counter's own tests, when you have Rust
 ```
 `npm run e2e` needs a Chromium. It finds the one of Playwright, or set `CHROME_PATH`.
 | Run | What is real in it |
@@ -55,6 +57,18 @@ For a second opinion, `--second` asks a wallet server that other people wrote (`
    HATFUL_MIXNET=1 node server/server.mjs bscTestnet
    ```
 
+**What it costs.** Measured on chain 97 on 25 Dec 2026. BNB Chain's main network asked for the same fee price that day, 0.05 gwei.
+| Step | Gas | BNB at 0.05 gwei |
+|---|---|---|
+| The round contract | 4,826,388 | 0.00024 |
+| The proof checker, used again by later rounds | 3,716,011 | 0.00019 |
+| The pass contract | 1,892,239 | 0.00009 |
+| Three causes | 340,426 | 0.00002 |
+| One count, posted and made final | 334,054 | 0.00002 |
+| One giver's pass | 392,675 | 0.00002 |
+
+**Use fresh Zcash wallets for each round.** The counter begins at the round's first block. It cannot see an older coin of a cause go out.
+
 ## Settings
 Write them into `.env.local` in the repo folder. Git never takes that file.
 | Setting | What it does |
@@ -67,6 +81,7 @@ Write them into `.env.local` in the repo folder. Git never takes that file.
 
 ## The public page
 The page and its desk are free on Cloudflare: static files, one small function, one Durable Object. The keeper needs no open door: it visits the desk, brings the news and takes the waiting jobs along.
+Make the Pages project first, on Cloudflare's own website. (`wrangler pages project create` writes its own files into this repo.)
 ```bash
 npx wrangler deploy -c relay/desk/wrangler.jsonc
 npx wrangler pages secret put KEEPER_KEY --project-name <your project>
@@ -74,9 +89,15 @@ npm run build:public && npx wrangler pages deploy --cwd relay/page --branch main
 ```
 Then set `HATFUL_PUBLIC` and `HATFUL_PUBLIC_KEY` for the keeper.
 
+**The keeper in the public list of agents.** One command puts your keeper on BNB Chain's list (ERC-8004), under the wallet that posts the counts:
+```bash
+node scripts/register-agent.mjs bscTestnet https://your-page.example
+```
+The page then serves the keeper's card, and `scripts/recount.mjs` says how many counts came from that wallet.
+
 ## Network privacy, checked
 - `node scripts/routing-report.mjs bscTestnet` writes [the routing report](ROUTING-REPORT.md): every flow, the source address check, the bypass check and the times.
-- The house wallet reaches the Zcash network through Nym's SOCKS proxy client. Inside Linux: `bash scripts/zcash/nym-proxy.sh setup <provider address>` once, then `bash scripts/zcash/nym-proxy.sh run`, and start `zecd` with `--proxy socks5://127.0.0.1:1080`. `bash scripts/zcash/nym-proxy-check.sh` proves that it holds.
+- The house wallet reaches the Zcash network through Nym's SOCKS proxy client. Inside Linux: `bash scripts/zcash/nym-proxy.sh setup <provider address>` once, then `bash scripts/zcash/nym-proxy.sh run`, and start `zecd` with `--proxy socks5://127.0.0.1:1080`. Its cover traffic is about 14 MB a minute. With `disable_main_poisson_packet_distribution = true` under `[core.debug.traffic]` in its `config.toml` it is about 1.3 MB, and the mixnet still hides who asks. `bash scripts/zcash/nym-proxy-check.sh` proves that it holds.
 
 ## The second opinion
 `bash scripts/zcash/setup-practice-round.sh second` also makes a `zecd` wallet server that can only look. Start it, set `ZCASH_COUNTER_RPC` and `ZCASH_COUNTER_PASSWORD`, and run `node scripts/recount.mjs bscTestnet --second`. It writes [`second-opinion.json`](second-opinion.json).
