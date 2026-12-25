@@ -117,7 +117,7 @@ export function measure() {
   const faults = [];
   const vw = document.documentElement.clientWidth;
   if (document.documentElement.scrollWidth > vw + 1) faults.push(`the page is wider than the screen (${document.documentElement.scrollWidth} > ${vw})`);
-  const seen = (e) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
+  const seen = (e) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0 && e.checkVisibility(); }; // what is folded away has a place, and is not visible
   const label = (e) => `"${e.textContent.trim().slice(0, 30)}"`;
   // While a sheet is open, only its own buttons can be pressed, so only those are measured.
   const scope = document.querySelector('dialog[open]') || document;

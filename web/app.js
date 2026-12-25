@@ -502,6 +502,9 @@ async function copy(text, button) {
 
 // ---- the give sheet ----
 let giving = null;
+// With NoirWallet in this browser, the sheet shows that one way, and the others wait under one line. Looking for it asks nobody.
+let noirHere = false;
+setTimeout(() => import('./vendor/wallet.js').then((w) => w.hasWallet()).then((yes) => { noirHere = yes; }).catch(() => {}), 1200);
 function openGive(c) {
   giving = c;
   $('#give-name').textContent = c.name;
@@ -510,6 +513,8 @@ function openGive(c) {
   $('#give-address').hidden = true;
   $('#give-sizes').replaceChildren(...round.house.giftSizes.map((size, i) =>
     el('label', {}, el('input', { type: 'radio', name: 'size', value: size, checked: i === 0 }), `${size} ZEC`)));
+  $('#give-more').open = !noirHere;
+  $('#give-more summary').hidden = !noirHere;
   drawHouse();
   $('#give').showModal();
   getReady('page', 'chain');

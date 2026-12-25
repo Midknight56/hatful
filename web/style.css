@@ -167,6 +167,10 @@ code { font-family: var(--num); font-size: 14px; word-break: break-all; }
 .sizes label:has(input:checked) { background: var(--felt); color: #fff; border-color: var(--felt); }
 .sizes label:has(input:focus-visible) { outline: 3px solid var(--brass); outline-offset: 2px; }
 .ways { display: grid; gap: 8px; }
+details.ways { display: block; }
+details.ways > * { margin-top: 8px; }
+details.ways > .btn { width: 100%; }
+details.ways summary { cursor: pointer; padding: 10px 4px; font-weight: 600; color: var(--felt); }
 .address { display: grid; gap: 8px; background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 12px; }
 .result { min-height: 24px; margin: 0; font-size: 15px; overflow-wrap: anywhere; }
 .result.bad { color: var(--red); }

@@ -146,6 +146,7 @@
       <div class="ways">
         <button type="button" id="give-noir" class="btn felt">Pay with NoirWallet</button>
         <p class="hint">Your wallet asks you to approve. It sends a hidden payment with a sealed note. This page does not keep who you are.</p>
+        <details id="give-more" class="ways" open><summary hidden>Other ways to give</summary>
         <button type="button" id="give-house" class="btn brass">Drop a practice gift</button>
         <p id="give-house-hint" class="hint">The house wallet pays a real hidden payment on the Zcash practice network for you.</p>
         <button type="button" id="give-own" class="btn line">Pay from my own Zcash wallet</button>
@@ -157,6 +158,7 @@
           <code id="give-note-text"></code>
           <div class="row"><button type="button" id="give-note-copy" class="btn small line">Copy the note</button></div>
         </div>
+        </details>
       </div>
       <p id="give-result" class="result" role="status"></p>
       <div class="row end"><button class="btn line" value="close">Close</button></div>
