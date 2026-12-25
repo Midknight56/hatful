@@ -25,4 +25,5 @@ for (const [kind, { list, see }] of Object.entries(ask)) {
   }
 }
 console.log(faults ? `${faults} numbers are wrong` : 'every number is on its chain');
-process.exit(faults ? 1 : 0);
+provider.destroy();
+process.exitCode = faults ? 1 : 0;
