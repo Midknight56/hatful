@@ -1,9 +1,8 @@
 // One running round: the keeper, what happened on BNB Chain, and the jobs a visitor may ask for.
 // server/server.mjs offers it on this computer. server/relay.mjs offers it on the public page.
-import fs from 'node:fs';
-import path from 'node:path';
 import { ethers } from 'ethers';
 import { Keeper } from './keeper.mjs';
+import { readNote, writeNote } from './notes.mjs';
 import { toZat } from '../count/gifts.mjs';
 
 export const GIFT_SIZES = ['0.0005', '0.001', '0.002']; // ZEC. Fixed sizes, so an odd amount cannot point at one giver.
@@ -39,7 +38,7 @@ export class Round {
     this.look = 0;
     // What is kept belongs to one round. A test chain that starts again uses the same addresses again.
     const id = `${chain.hatful} ${chain.deployedAt}`;
-    const kept = fs.existsSync(dataFile) ? JSON.parse(fs.readFileSync(dataFile, 'utf8')) : null;
+    const kept = readNote(dataFile);
     this.past = kept?.id === id ? kept : { id, next: chain.fromBlock, seen: '', events: [], house: null };
   }
 
@@ -116,10 +115,7 @@ export class Round {
     this.keep();
   }
 
-  keep() {
-    fs.mkdirSync(path.dirname(this.dataFile), { recursive: true });
-    fs.writeFileSync(this.dataFile, JSON.stringify(this.past));
-  }
+  keep() { writeNote(this.dataFile, this.past); }
 
   /** Everything the page needs. Nothing in it is a secret. */
   view() {
@@ -132,7 +128,10 @@ export class Round {
       mixnet: this.mixnet ? { on: true, tunnelReadyMs: this.mixnet.setupMs } : { on: false },
       zcash: { tip: state.tip, from: this.zcash.from, lightServer: this.zcash.lightServer },
       rules: state.rules, chainTime: state.chainTime, updatedAt: state.updatedAt,
-      causes: state.causes.map((c) => ({ ...c, address: this.causes.find((x) => x.id === c.id).address, key: this.causes.find((x) => x.id === c.id).key })),
+      causes: state.causes.map((c) => {
+        const { address, key, art } = this.causes.find((x) => x.id === c.id);
+        return { ...c, address, key, art };
+      }),
       events: this.past.events.slice(0, 24),
       house: { giftSizes: GIFT_SIZES, matchSizes: MATCH_SIZES, gives: this.houseGives() },
       problem: this.problem ?? (this.countsLeft < 1 ? 'it waits for practice coins to pay the fees of BNB Chain. Every gift is safe on Zcash and is counted then.' : null),

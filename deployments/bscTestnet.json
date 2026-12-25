@@ -12,18 +12,21 @@
     {
       "id": 1,
       "name": "Books for a school",
+      "art": "books",
       "wallet": "cause1",
       "payout": "0x06e2a201eEA0308a05A4d4407B25887Dc2193af3"
     },
     {
       "id": 2,
       "name": "A well for a village",
+      "art": "well",
       "wallet": "cause2",
       "payout": "0x301F47a22845fb59B8b3a0610A667263E3c12bB2"
     },
     {
       "id": 3,
       "name": "Food for street cats",
+      "art": "cat",
       "wallet": "cause3",
       "payout": "0x8c4330cf3b3457f08C4D7eE93F6D2E6Da54DeE75"
     }

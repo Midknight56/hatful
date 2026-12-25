@@ -18,7 +18,7 @@ export function headersFor({ alsoAsk = [] } = {}) {
     'script-src': "'self' 'wasm-unsafe-eval' blob:",
     'worker-src': "'self' blob:",
     'style-src': "'self' 'unsafe-inline'",
-    'img-src': "'self' data:",
+    'img-src': "'self' data:", 'font-src': "'self'",
     'connect-src': ["'self'", ...MIXNET, ...alsoAsk].join(' '),
     'base-uri': "'none'", 'form-action': "'none'", 'frame-ancestors': "'none'",
   };

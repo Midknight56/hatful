@@ -17,7 +17,7 @@ const r = roles(net, provider);
 const zcash = JSON.parse(fs.readFileSync(root('deployments/zcash-practice.json'), 'utf8'));
 const artifact = (name, dir = 'contracts/') => JSON.parse(fs.readFileSync(root(`artifacts/${dir}${name}.sol/${name}.json`), 'utf8'));
 
-const NAMES = ['Books for a school', 'A well for a village', 'Food for street cats'];
+const CAUSES = [{ name: 'Books for a school', art: 'books' }, { name: 'A well for a village', art: 'well' }, { name: 'Food for street cats', art: 'cat' }]; // art: a drawing in web/index.html
 // The address form of each cause's Zcash wallet signing key. With it, a cause can move its payout
 // by signing a text in its Zcash wallet. In the automated play through, cause 2 uses a key that
 // is written in the test itself.
@@ -81,8 +81,8 @@ const causes = [];
 for (let i = 0; i < Math.min(zcash.causes.length, causeLimit); i++) {
   const z = zcash.causes[i];
   const keyHash = ethers.sha256(ethers.toUtf8Bytes(z.key));
-  await (await hat.addCause(NAMES[i], keyHash, r.payouts[i].address, signers[z.wallet] ?? ethers.ZeroAddress)).wait();
-  causes.push({ id: i + 1, name: NAMES[i], wallet: z.wallet, payout: r.payouts[i].address });
+  await (await hat.addCause(CAUSES[i].name, keyHash, r.payouts[i].address, signers[z.wallet] ?? ethers.ZeroAddress)).wait();
+  causes.push({ id: i + 1, ...CAUSES[i], wallet: z.wallet, payout: r.payouts[i].address });
 }
 
 // On a real network the sponsor and the poster pay their own fees, so the organizer shares its coins.

@@ -8,10 +8,9 @@
 // every new TCP connection, and after the tunnel is up, a connection to any host that is not a
 // tunnel host is a bypass.
 import dc from 'node:diagnostics_channel';
-import fs from 'node:fs';
-import path from 'node:path';
 import { FetchRequest } from 'ethers';
 import { KEEPER } from '../count/tunnel.mjs';
+import { readNote, writeNote } from './notes.mjs';
 
 /**
  * True for an address that no call can leave the house with: this computer itself, or a private
@@ -36,7 +35,7 @@ export function kindsOf(url, body) {
 /** The list of calls. It is kept in a file, so it holds the whole life of a round. */
 export class Flows {
   constructor(file = null, about = '') {
-    const kept = file && fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : null;
+    const kept = file && readNote(file);
     this.file = file;
     this.data = kept?.about === about ? kept : { about, since: new Date().toISOString(), starts: [], around: [], flows: {} };
     this.data.around = this.data.around.filter((host) => !isNear(host));
@@ -60,8 +59,7 @@ export class Flows {
   save() {
     if (!this.file) return;
     this.data.until = new Date().toISOString();
-    fs.mkdirSync(path.dirname(this.file), { recursive: true });
-    fs.writeFileSync(this.file, JSON.stringify(this.data));
+    writeNote(this.file, this.data);
   }
 }
 

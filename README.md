@@ -122,7 +122,7 @@ Everything here is on public practice networks. `node scripts/check-proof.mjs` a
 
 ## The checks
 
-`npm test` runs 37 contract and keeper tests and 33 counting tests. `npm run e2e` runs 58 checks in a hidden browser: the page with invented gifts, the count of real recorded Zcash blocks with a server that lies, and the public page with its desk. `npm run test:counter` runs the 4 tests of the counter in Rust.
+`npm test` runs 37 contract and keeper tests and 36 counting tests. `npm run e2e` runs 58 checks in a hidden browser: the page with invented gifts, the count of real recorded Zcash blocks with a server that lies, and the public page with its desk. `npm run test:counter` runs the 4 tests of the counter in Rust.
 
 ## What is not there yet
 
@@ -132,4 +132,4 @@ Everything here is on public practice networks. `node scripts/check-proof.mjs` a
 
 ## Licence
 
-MIT, see [`LICENSE`](LICENSE). The page also loads `snarkjs` as its own unchanged file under GPL 3.0, with its licence beside it. The proof files in `web/pass` come from the Semaphore project (MIT).
+MIT, see [`LICENSE`](LICENSE). The page also loads `snarkjs` as its own unchanged file under GPL 3.0, with its licence beside it. The proof files in `web/pass` come from the Semaphore project (MIT). The poster letters are cut from the font Alfa Slab One (SIL Open Font License, `web/show-LICENCE.txt`). The drawings are our own.

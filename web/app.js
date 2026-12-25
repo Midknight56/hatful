@@ -73,25 +73,51 @@ function txLink(hash) {
   return round.chain.explorer ? el('a', { href: `${round.chain.explorer}/tx/${hash}`, rel: 'noopener', target: '_blank', text }) : el('code', { text });
 }
 
+const NS = 'http://www.w3.org/2000/svg';
+/** The small drawing of a cause: a symbol in index.html. A cause without its own gets the hat. */
+function emblem(c) {
+  const svg = document.createElementNS(NS, 'svg');
+  svg.setAttribute('class', 'emblem');
+  svg.setAttribute('aria-hidden', 'true');
+  const use = document.createElementNS(NS, 'use');
+  use.setAttribute('href', `#art-${['books', 'well', 'cat'].includes(c.art) ? c.art : 'hat'}`);
+  svg.append(use);
+  return svg;
+}
+
+/** The card in the hat of the big picture shows the round's own numbers. */
+function drawHat() {
+  const gifts = round.causes.reduce((n, c) => n + c.seen.gifts, 0);
+  const words = `${plural(gifts, 'gift', 'gifts')}, 0 names`;
+  if ($('#art-count').textContent === words) return;
+  $('#art-count').textContent = words;
+  $('#art-tally').replaceChildren(...Array.from({ length: Math.min(gifts, 10) }, (_, i) => {
+    const five = Math.floor(i / 5) * 48;
+    const p = document.createElementNS(NS, 'path');
+    p.setAttribute('d', i % 5 < 4 ? `M${five + (i % 5) * 9} 0v20` : `M${five - 6} 17l39 -14`);
+    p.setAttribute('stroke', i % 5 < 4 ? '#1B2433' : '#C8962E');
+    return p;
+  }));
+}
+
 // ---- tally marks: four strokes and a brass bar across them ----
 function tally(n) {
   const box = el('div', { class: 'tally', 'aria-label': plural(n, 'gift', 'gifts') });
   if (n === 0) return box.append(el('span', { class: 'none', text: 'No gift yet' })), box;
   const shown = Math.min(n, 40);
-  const ns = 'http://www.w3.org/2000/svg';
   for (let done = 0; done < shown; done += 5) {
     const k = Math.min(5, shown - done);
-    const svg = document.createElementNS(ns, 'svg');
+    const svg = document.createElementNS(NS, 'svg');
     svg.setAttribute('viewBox', '0 0 46 30');
     svg.setAttribute('aria-hidden', 'true');
     for (let i = 0; i < Math.min(k, 4); i++) {
-      const p = document.createElementNS(ns, 'path');
+      const p = document.createElementNS(NS, 'path');
       p.setAttribute('d', `M${6 + i * 10} 3v24`);
       p.setAttribute('stroke', '#1B2433'); p.setAttribute('stroke-width', '4'); p.setAttribute('stroke-linecap', 'round');
       svg.append(p);
     }
     if (k === 5) {
-      const p = document.createElementNS(ns, 'path');
+      const p = document.createElementNS(NS, 'path');
       p.setAttribute('d', 'M1 24L44 6');
       p.setAttribute('stroke', '#C8962E'); p.setAttribute('stroke-width', '4'); p.setAttribute('stroke-linecap', 'round');
       svg.append(p);
@@ -157,14 +183,14 @@ function causeCard(c, now) {
   const sizeRow = (onPick) => el('div', { class: 'row three' }, round.house.matchSizes.map((size) =>
     el('button', { class: 'btn small brass', type: 'button', text: `${size} pZEC`, disabled: open.busy.has(c.id), onclick: () => onPick(size) })));
   return el('article', { class: 'cause', id: `cause-${c.id}` },
-    stamped ? el('div', { class: 'stamp', 'aria-label': 'Counted, not named' }, 'COUNTED,', el('br'), 'NOT NAMED') : null,
-    el('h2', { text: c.name }),
+    el('div', { class: 'head' }, emblem(c), el('h2', { text: c.name })),
     el('div', { class: 'count' },
       el('div', { class: 'fig' }, el('b', { text: zec(c.seen.heldZat) }), el('span', { text: 'ZEC given' })),
       el('div', { class: 'fig' }, el('b', { text: String(c.seen.gifts) }), el('span', { text: c.seen.gifts === 1 ? 'gift' : 'gifts' })),
       el('div', { class: 'fig' }, el('b', { text: '0' }), el('span', { text: 'names' })),
     ),
-    tally(c.seen.gifts),
+    el('div', { class: 'tallies' }, tally(c.seen.gifts),
+      stamped ? el('div', { class: 'stamp', 'aria-label': 'Counted, not named' }, 'COUNTED,', el('br'), 'NOT NAMED') : null),
     el('div', { class: 'match' },
       el('div', { class: 'match-top' }, el('span', { text: 'Match locked on BNB Chain' }), el('span', { text: `${match(locked)} pZEC` })),
       el('div', { class: 'bar', role: 'img', 'aria-label': `${pct} percent of the match is unlocked` }, el('i', { style: `width:${pct}%` })),
@@ -238,6 +264,7 @@ const EVENT_TEXT = {
 function draw() {
   if (!round) return;
   const now = Math.floor(Date.now() / 1000);
+  drawHat();
   $('#causes').replaceChildren(...round.causes.map((c) => causeCard(c, now)));
 
   const nameOf = (id) => round.causes.find((c) => String(c.id) === String(id))?.name ?? `cause ${id}`;
@@ -288,11 +315,24 @@ async function privately() {
 }
 /** Opens the mixnet tunnel while the visitor still reads or types, so the next press does not wait for it. */
 const getReady = (...what) => privately().then(({ warm }) => warm(round, ...what)).catch(() => {});
-// On a computer with a mouse the tunnel opens when somebody looks at the causes, giver or reader. So its
-// opening says nothing about a gift, and the wait is shorter. A phone waits for a press: cover traffic costs data.
+// On a computer with a mouse the tunnel opens when somebody looks at the causes or the first buttons, giver or
+// reader. So its opening says nothing about a gift, and the wait is shorter. A phone waits for a press: cover traffic costs data.
 if (matchMedia('(hover: hover) and (pointer: fine)').matches && !navigator.connection?.saveData) {
-  $('#causes').addEventListener('pointermove', () => getReady('page', 'chain'), { once: true });
+  const first = new AbortController();
+  for (const place of ['#start', '#causes']) $(place).addEventListener('pointermove', () => { first.abort(); getReady('page', 'chain'); }, { signal: first.signal });
 }
+
+// ---- the first two buttons ----
+$('#start-give').addEventListener('click', () => {
+  if (!round) return;
+  // The cause where a gift unlocks the most match right now.
+  const still = (c) => BigInt(c.chain.locked) - BigInt(c.chain.paid);
+  openGive(round.causes.reduce((best, c) => (still(c) > still(best) ? c : best)));
+});
+$('#start-count').addEventListener('click', () => {
+  $('#again').scrollIntoView();
+  $('#again-go').click();
+});
 
 /**
  * A moment after the page, the browser of every visitor loads the same files: the mixnet program, the

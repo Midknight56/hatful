@@ -6,23 +6,67 @@
   <title>Hatful: give in secret, count in public</title>
   <meta name="description" content="Give in secret. Anyone can count the total. A locked match doubles it.">
   <link rel="icon" href="hat.svg">
+  <link rel="preload" href="show.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
-  <header class="top">
-    <div class="wrap top-in">
-      <div class="mark" aria-label="Hatful">
-        <svg viewBox="0 0 64 44" width="52" height="36" aria-hidden="true"><path d="M6 30c0-14 10-24 26-24s26 10 26 24" fill="none" stroke="#C8962E" stroke-width="5"/><path d="M2 30h60" stroke="#C8962E" stroke-width="5" stroke-linecap="round"/><circle cx="32" cy="38" r="5" fill="#F4EFE3"/></svg>
-        <span>Hatful</span>
+  <header class="hero">
+    <div class="wrap hero-in">
+      <div>
+        <div class="mark" aria-label="Hatful">
+          <svg viewBox="0 0 64 60" width="52" height="49" aria-hidden="true"><path d="M15 25C15 43 20 56 32 56S49 43 49 25Z" fill="#C8962E"/><path d="M14.5 31c8 6 27 6 35 0l-.6 7c-8 5.6-25.8 5.6-33.8 0z" fill="#F4EFE3"/><ellipse cx="32" cy="24" rx="30" ry="8.5" fill="#C8962E"/><ellipse cx="32" cy="23" rx="19" ry="4.6" fill="#0F3B2E"/><path d="M24 4l17-2 2 17c-6 3-11 3.5-17 2.5z" fill="#F4EFE3"/></svg>
+          <span>Hatful</span>
+        </div>
+        <h1>Give in secret.<br>Count in public.</h1>
+        <p>Hidden gifts for a cause. Nobody can see who gave. Anyone can add them up. A sponsor's match, locked on BNB Chain, doubles them while it lasts.</p>
+        <div class="row" id="start">
+          <button type="button" id="start-give" class="btn brass">Drop a gift</button>
+          <button type="button" id="start-count" class="btn ghost">Count it yourself</button>
+        </div>
       </div>
-      <p class="line">Give in secret. Anyone can count the total. A locked match doubles it.</p>
+      <svg class="hat" viewBox="0 0 600 470" role="img" aria-label="Paper gift slips with no name fall into a hat. For each slip, one coin falls in from a locked box.">
+        <defs><clipPath id="mouth"><path d="M0 -400H600V240H442A142 27 0 0 1 158 240H0Z"/></clipPath></defs>
+        <ellipse cx="300" cy="442" rx="176" ry="15" fill="#0a2a20"/>
+        <path d="M166 246C168 330 184 398 230 416C262 428 338 428 370 416C416 398 432 330 434 246Z" fill="#1B2433" stroke="#F4EFE3" stroke-width="4"/>
+        <path d="M414 340c-6 30 -16 48 -30 58M400 340c-6 30 -17 50 -33 62" stroke="#3a465c" stroke-width="3" stroke-linecap="round" fill="none"/>
+        <g transform="translate(284 362) rotate(-4)"><g class="card">
+          <path d="M-66 -40h132v82h-132z" fill="#0b101a" opacity=".5" transform="translate(4 5)"/><path d="M-66 -40h132v82h-132z" fill="#FFFDF6" stroke="#1B2433" stroke-width="2.5"/>
+          <g id="art-tally" stroke-width="3.8" stroke-linecap="round" transform="translate(-50 -10)"></g>
+          <text x="-54" y="31" class="c" id="art-count">0 names</text>
+        </g></g>
+        <path d="M168 286C200 316 400 316 432 286L426 326C392 354 208 354 174 326Z" fill="#C8962E" stroke="#1B2433" stroke-width="2.5"/>
+        <path d="M171 296C204 325 396 325 429 296" stroke="#e3bb62" stroke-width="3" fill="none"/>
+        <ellipse cx="300" cy="244" rx="212" ry="48" fill="#1B2433" stroke="#F4EFE3" stroke-width="4"/>
+        <ellipse cx="300" cy="240" rx="142" ry="27" fill="#0b101a"/>
+        <g clip-path="url(#mouth)"><g class="fall"><g transform="translate(262 194) rotate(-7)"><path d="M-65 -34h130v68h-130z" fill="#0a2a20" opacity=".35" transform="translate(5 6)"/><path d="M-65 -34h130v68h-130z" fill="#FFFDF6" stroke="#1B2433" stroke-width="2.5"/><path d="M-59 -28h118v56h-118z" fill="none" stroke="#b9ae98" stroke-width="1.5" stroke-dasharray="5 4"/><text x="-51" y="-5" class="n">0.0005 ZEC</text><text x="-51" y="17" class="f">From:</text><path d="M-15 17h62" stroke="#1B2433" stroke-width="2" stroke-dasharray="2 4" stroke-linecap="round"/></g></g><g class="drop"><g transform="translate(376 214)"><g transform="scale(.8 1)"><circle r="17" cx="3" cy="4" fill="#0a2a20" opacity=".35"/><circle r="17" fill="#C8962E" stroke="#1B2433" stroke-width="2.5"/><circle r="11" fill="none" stroke="#e3bb62" stroke-width="2.5"/><path d="M-4.5 -5.5h9l-9 11h9" fill="none" stroke="#1B2433" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round"/></g></g></g></g>
+        <path d="M158 240A142 27 0 0 0 442 240" fill="none" stroke="#46546d" stroke-width="2.5"/>
+        <g transform="translate(486 74)">
+          <g transform="translate(-34 92)"><g class="turn"><circle r="17" cx="3" cy="4" fill="#0a2a20" opacity=".35"/><circle r="17" fill="#C8962E" stroke="#1B2433" stroke-width="2.5"/><circle r="11" fill="none" stroke="#e3bb62" stroke-width="2.5"/><path d="M-4.5 -5.5h9l-9 11h9" fill="none" stroke="#1B2433" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round"/></g></g>
+          <path d="M-76 -46h152a8 8 0 0 1 8 8v80a8 8 0 0 1 -8 8h-152a8 8 0 0 1 -8 -8v-80a8 8 0 0 1 8 -8z" fill="#1B2433" stroke="#F4EFE3" stroke-width="4"/>
+          <path d="M-68 -31h136M-68 35h136" stroke="#3a465c" stroke-width="2"/>
+          <text x="-66" y="3" class="m">MATCH</text><text x="-66" y="24" class="l">locked, 1 for 1</text>
+          <g transform="translate(54 1)"><path d="M-9 -4v-8a9 9 0 0 1 18 0v8" fill="none" stroke="#e3bb62" stroke-width="4.5"/><rect x="-14" y="-5" width="28" height="23" rx="4" fill="#C8962E" stroke="#1B2433" stroke-width="2"/><circle cy="4.5" r="3.2" fill="#1B2433"/><path d="M0 6v6.5" stroke="#1B2433" stroke-width="3" stroke-linecap="round"/></g>
+          <path d="M-52 51h36" stroke="#0a2a20" stroke-width="6" stroke-linecap="round"/>
+        </g>
+        <g class="float"><g transform="translate(88 62) rotate(-15)"><path d="M-65 -34h130v68h-130z" fill="#0a2a20" opacity=".35" transform="translate(5 6)"/><path d="M-65 -34h130v68h-130z" fill="#FFFDF6" stroke="#1B2433" stroke-width="2.5"/><path d="M-59 -28h118v56h-118z" fill="none" stroke="#b9ae98" stroke-width="1.5" stroke-dasharray="5 4"/><text x="-51" y="-5" class="n">0.001 ZEC</text><text x="-51" y="17" class="f">From:</text><path d="M-15 17h62" stroke="#1B2433" stroke-width="2" stroke-dasharray="2 4" stroke-linecap="round"/></g></g>
+        <g class="float late"><g transform="translate(212 100) rotate(9)"><path d="M-65 -34h130v68h-130z" fill="#0a2a20" opacity=".35" transform="translate(5 6)"/><path d="M-65 -34h130v68h-130z" fill="#FFFDF6" stroke="#1B2433" stroke-width="2.5"/><path d="M-59 -28h118v56h-118z" fill="none" stroke="#b9ae98" stroke-width="1.5" stroke-dasharray="5 4"/><text x="-51" y="-5" class="n">0.0005 ZEC</text><text x="-51" y="17" class="f">From:</text><path d="M-15 17h62" stroke="#1B2433" stroke-width="2" stroke-dasharray="2 4" stroke-linecap="round"/></g></g>
+        <g transform="translate(494 382) rotate(6)"><path d="M-79 -47h158v94h-158z" fill="#0a2a20" opacity=".35" transform="translate(5 6)"/><path d="M-79 -47h158v94h-158z" fill="#FFFDF6" stroke="#1B2433" stroke-width="2.5"/><path d="M-73 -41h146v82h-146z" fill="none" stroke="#b9ae98" stroke-width="1.5" stroke-dasharray="5 4"/><text x="-65" y="-18" class="n">0.0005 ZEC</text><text x="-65" y="4" class="f">From:</text><path d="M-29 4h90" stroke="#1B2433" stroke-width="2" stroke-dasharray="2 4" stroke-linecap="round"/><g transform="translate(14 22) rotate(-9)"><rect x="-61" y="-20" width="122" height="41" rx="7" fill="#FFFDF6" fill-opacity=".88" stroke="#B3261E" stroke-width="3.6"/><text text-anchor="middle" y="-3" class="s">COUNTED,</text><text text-anchor="middle" y="14" class="s">NOT NAMED</text></g></g>
+      </svg>
     </div>
   </header>
 
   <main class="wrap">
     <section class="story" aria-label="Why this exists">
-      <p>In 2026 the Tor Project ran a giving round for internet freedom projects. <b>580 people</b> made 662 gifts, and sponsors added <b>$174,536</b> on top. To show a public count, the round had to take Zcash gifts in the open. Its fundraising director wrote that people asked to give in private, and that the round could not count such gifts in public.</p>
-      <p class="src">Sources: <a href="https://blog.torproject.org/funding-internet-freedom-together/" rel="noopener">Tor Project, results of the round</a> and <a href="https://forum.zcashcommunity.com/t/grant-proposal-using-zcash-in-an-internet-freedom-crowdfunding-campaign/55538" rel="noopener">the round's thread on the Zcash forum</a>.</p>
+      <div>
+        <h2>A real round had to do this in the open</h2>
+        <p>In 2026 the Tor Project ran a giving round for internet freedom projects. People with Zcash asked to give in private. But the page could only count gifts that everybody can see, so the round took Zcash in the open. Its fundraising director wrote that a public count of hidden gifts needs "significant engineering effort". <b>Hatful is that work.</b></p>
+        <p class="src">Sources: <a href="https://blog.torproject.org/funding-internet-freedom-together/" rel="noopener">Tor Project, results of the round</a> and <a href="https://forum.zcashcommunity.com/t/grant-proposal-using-zcash-in-an-internet-freedom-crowdfunding-campaign/55538" rel="noopener">the round's thread on the Zcash forum</a>.</p>
+      </div>
+      <ul class="story-figs">
+        <li><b>580</b> people gave</li>
+        <li><b>662</b> gifts</li>
+        <li><b>$174,536</b> added by sponsors</li>
+      </ul>
     </section>
 
     <section class="how" aria-label="How it works">
@@ -32,6 +76,7 @@
         <li><b>Anyone can count.</b> A public key adds up the gifts. It cannot spend them.</li>
         <li><b>Your gift unlocks the match.</b> The same amount again goes to the cause. The rest goes back to the sponsor.</li>
       </ol>
+      <p class="words"><b>ZEC</b> is the coin of Zcash. It can be sent so that nobody sees who paid. <b>BNB Chain</b> is a public ledger. It can hold money and pay it out by a rule. <b>pZEC</b> is the practice coin of this round's match.</p>
     </section>
 
     <div id="notice" class="notice" hidden></div>
@@ -57,7 +102,7 @@
       <dl id="facts" class="facts"></dl>
       <h3>Where this page sends its questions</h3>
       <p>A question about one gift can give the giver away. So can the moment of a gift. So everything you do here goes through the Nym mixnet, which hides your network address. If the mixnet is down, nothing is sent. The browser blocks every other way out.</p>
-      <p>An open tunnel sends about 14 MB of cover traffic a minute, so nobody can see when you ask. On a computer it opens as soon as you move over a cause, for givers and readers alike, so its opening says nothing about a gift. The page closes it after two quiet minutes.</p>
+      <p>An open tunnel sends about 14 MB of cover traffic a minute, so nobody can see when you ask. On a computer it opens as soon as you move over a cause or a button, for givers and readers alike, so its opening says nothing about a gift. The page closes it after two quiet minutes.</p>
       <ul id="flows" class="flows"></ul>
       <h3>For a cause: move your payout with your Zcash wallet</h3>
       <p>A cause needs no BNB and no BNB wallet. It signs one line of text in its Zcash wallet. The contract on BNB Chain checks that signature by itself.</p>
@@ -85,6 +130,14 @@
   <footer class="foot">
     <div class="wrap">Practice round. It runs on the Zcash and BNB practice networks, where coins have no value.</div>
   </footer>
+
+  <!-- a small drawing for each cause -->
+  <svg width="0" height="0" class="art" aria-hidden="true">
+    <symbol id="art-books" viewBox="0 0 64 64"><path d="M12 44h40v11h-40a5.5 5.5 0 0 1 0-11z" fill="#C8962E"/><path d="M14 47.7h38M14 51.3h38" stroke="#1B2433" stroke-width="1.4"/><path d="M17 32h37v11h-37a5.5 5.5 0 0 1 0-11z" fill="#F4EFE3"/><path d="M19 35.7h35M19 39.3h35" stroke="#8d8570" stroke-width="1.4"/><g transform="rotate(-8 32 24)"><path d="M11 19h40v11.5h-40a5.75 5.75 0 0 1 0-11.5z" fill="#B3261E"/><path d="M39 19v17l-4.5-4-4.5 4v-17z" fill="#F4EFE3"/></g></symbol>
+    <symbol id="art-well" viewBox="0 0 64 64"><path d="M15 24v20M49 24v20" stroke="#F4EFE3" stroke-width="4.5"/><path d="M6 26L32 8L58 26z" fill="#C8962E"/><path d="M15 31h34" stroke="#e3bb62" stroke-width="3.5"/><path d="M32 31v6" stroke="#F4EFE3" stroke-width="2"/><path d="M25 37h14l-2.5 9h-9z" fill="#e3bb62"/><path d="M9 43h46v14h-46z" fill="#F4EFE3"/><path d="M9 50h46M21 43v7M37 43v7M15 50v7M29 50v7M46 50v7" stroke="#1B2433" stroke-width="1.7"/></symbol>
+    <symbol id="art-cat" viewBox="0 0 64 64"><path d="M19 9l5 8c5-2.5 11-2.5 16 0l5-8 3 17c1 11-6 16-16 16s-17-5-16-16z" fill="#F4EFE3"/><path d="M25.5 25v4M38.5 25v4" stroke="#1B2433" stroke-width="3.5" stroke-linecap="round"/><path d="M29.5 32h5l-2.5 2.7z" fill="#B3261E"/><path d="M14 30l-9-2M14 34l-8 2.5M50 30l9-2M50 34l8 2.5" stroke="#F4EFE3" stroke-width="2" stroke-linecap="round"/><path d="M13 47h38l-5 10h-28z" fill="#C8962E"/><path d="M10 47h44" stroke="#e3bb62" stroke-width="3.5" stroke-linecap="round"/></symbol>
+    <symbol id="art-hat" viewBox="0 0 64 60"><path d="M15 25C15 43 20 56 32 56S49 43 49 25Z" fill="#C8962E"/><ellipse cx="32" cy="24" rx="30" ry="8.5" fill="#C8962E"/><ellipse cx="32" cy="23" rx="19" ry="4.6" fill="#0F3B2E"/><path d="M24 4l17-2 2 17c-6 3-11 3.5-17 2.5z" fill="#F4EFE3"/></symbol>
+  </svg>
 
   <dialog id="give" class="sheet" aria-labelledby="give-title">
     <form method="dialog" class="sheet-in">

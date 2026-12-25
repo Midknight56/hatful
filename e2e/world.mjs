@@ -145,6 +145,7 @@ export function measure() {
       else if (overlapX > 0 && overlapY > -11.5) faults.push(`${label(buttons[i])} and ${label(buttons[j])} are closer than 12 px, one above the other`);
     }
   }
+  for (const e of document.querySelectorAll('[hidden]')) if (getComputedStyle(e).display !== 'none') faults.push(`${label(e)} is marked hidden and still shows`);
   // Text in a column that is only a few letters wide.
   for (const e of scope.querySelectorAll('span, p, li, dd, dt, b, u, code, a, label')) {
     const text = [...e.childNodes].filter((n) => n.nodeType === 3).map((n) => n.textContent).join('').trim();

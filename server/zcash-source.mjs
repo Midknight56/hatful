@@ -16,6 +16,7 @@ import { Book, LIGHT_SERVERS, LightServer, loadCounter } from '../count/zcash.mj
 import { Zecd, readSecret } from '../count/zecd.mjs';
 import { root } from './config.mjs';
 import { need } from './env.mjs';
+import { readNote, writeNote } from './notes.mjs';
 import { Shelf } from './shelf.mjs';
 
 /** The house wallet: a wallet server with practice coins (see docs/RUN.md). */
@@ -39,11 +40,8 @@ export async function realZcash({ network, from, causes, fetch, dataDir, depth =
   const shelf = new Shelf(path.join(dataDir, `blocks-from-${from}.bin`), from);
   const stateFile = path.join(dataDir, 'notes.json');
   const who = causes.map((c) => c.id + ' ' + c.key).join('\n');
-  let saved = null;
-  if (fs.existsSync(stateFile)) {
-    const kept = JSON.parse(fs.readFileSync(stateFile, 'utf8'));
-    if (kept.who === who && kept.from === from) saved = kept;
-  }
+  const kept = readNote(stateFile);
+  const saved = kept?.who === who && kept.from === from ? kept : null;
   // Blocks that are on the shelf are not asked for again.
   const stored = {
     transaction: (txid) => server.transaction(txid),
@@ -62,7 +60,7 @@ export async function realZcash({ network, from, causes, fetch, dataDir, depth =
       const tip = (await server.tip()) - (depth - 1);
       if (tip >= book.next) {
         await book.readTo(tip);
-        fs.writeFileSync(stateFile, JSON.stringify({ who, from, ...book.save() }));
+        writeNote(stateFile, { who, from, ...book.save() });
       }
       return book.next - 1;
     },

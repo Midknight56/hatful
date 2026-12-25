@@ -41,7 +41,7 @@ const zcash = process.env.HATFUL_TEST_ZCASH === '1' ? fakeZcash({ causes, from: 
 const round = new Round({ chain, zcashFile, cfg, abis, provider, who: roles(net, provider), zcash, mixnet, dataFile: root(`data/${net}/events.json`), log });
 
 // ---- the page on this computer ----
-const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.json': 'application/json', '.wasm': 'application/wasm' };
+const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.json': 'application/json', '.wasm': 'application/wasm', '.woff2': 'font/woff2' };
 const webRoot = root('web');
 // On a test chain the page also asks this computer itself: the chain, and the test's own light server.
 const headers = headersFor({ alsoAsk: [cfg.rpc, zcash.lightServer].filter((url) => cfg.testKeys && url?.startsWith('http://127.0.0.1:')) });
