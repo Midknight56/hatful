@@ -7,12 +7,14 @@
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { ethers } from 'ethers';
 import { loadEnv } from './env.mjs';
 import { loadRound, networkOf, roles, root, providerOf } from './config.mjs';
 import { Round } from './round.mjs';
 import { fakeZcash, realZcash } from './zcash-source.mjs';
 import { headersFor } from './headers.mjs';
+import { AGAIN, runAsChild } from './again.mjs';
 
 loadEnv();
 const net = process.argv[2] || 'local';
@@ -23,11 +25,22 @@ const log = (...a) => console.log(new Date().toISOString().slice(11, 19), ...a);
 
 // The mixnet must start before the first call. If one call ever goes around it, the keeper stops.
 let mixnet = null;
+function newTunnel(why) {
+  log(`${why} Starting again with a new one.`);
+  mixnet?.flows.save();
+  process.exit(AGAIN);
+}
 if (process.env.HATFUL_MIXNET === '1') {
   if (/127\.0\.0\.1|localhost/.test(cfg.rpc)) throw new Error('the mixnet cannot reach a chain on this computer');
+  await runAsChild(fileURLToPath(import.meta.url), process.argv.slice(2), { log });
   const { Flows, startMixnet } = await import('./mixnet.mjs');
-  mixnet = await startMixnet({ flows: new Flows(root(`data/${net}/flows.json`), chain.hatful) });
+  mixnet = await startMixnet({ flows: new Flows(root(`data/${net}/flows.json`), chain.hatful), onDead: () => newTunnel('The tunnel went silent.') });
   log(`all calls go through the Nym mixnet (tunnel ready after ${mixnet.setupMs} ms)`);
+  // The way out that the library picked can be silent from the start. One small question finds that out at once.
+  await mixnet.mixFetch(cfg.rpc, {
+    method: 'POST', headers: { 'content-type': 'application/json' }, signal: AbortSignal.timeout(30000),
+    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'eth_blockNumber', params: [] }),
+  }).catch((e) => newTunnel(`The new tunnel gave no answer (${e.message}).`));
   setInterval(() => {
     mixnet.flows.sawAround(mixnet.bypasses().map((c) => c.host));
     mixnet.flows.save();
@@ -91,14 +104,10 @@ const server = http.createServer(async (req, res) => {
 
 await round.pass();
 setInterval(() => round.pass(), Number(process.env.PASS_SECONDS || (mixnet ? 15 : 8)) * 1000);
-// A tunnel can die. After ten minutes without one good pass this program ends, and whatever keeps
-// it running (see docs/RUN.md) starts it with a fresh one.
+// The last net under a tunnel that fails in a way we do not know: ten minutes without one good pass.
 if (mixnet) {
   setInterval(() => {
-    if (Date.now() - round.goodAt < 600000) return;
-    log('no good pass for ten minutes. Stopping, so a fresh start can open a new tunnel.');
-    mixnet.flows.save();
-    process.exit(1);
+    if (Date.now() - round.goodAt > 600000) newTunnel('No good pass for ten minutes.');
   }, 30000);
 }
 const publicPage = process.env.HATFUL_PUBLIC;

@@ -9,7 +9,7 @@
 // tunnel host is a bypass.
 import dc from 'node:diagnostics_channel';
 import { FetchRequest } from 'ethers';
-import { KEEPER } from '../count/tunnel.mjs';
+import { KEEPER, tunnelIsDead } from '../count/tunnel.mjs';
 import { readNote, writeNote } from './notes.mjs';
 
 /**
@@ -63,7 +63,8 @@ export class Flows {
   }
 }
 
-export async function startMixnet({ flows = new Flows(), timeout = 60000 } = {}) {
+/** `onDead` is called when the tunnel is broken for good. Only a new program can open another one. */
+export async function startMixnet({ flows = new Flows(), timeout = 60000, onDead = () => {} } = {}) {
   const [major, minor] = process.versions.node.split('.').map(Number);
   const supported = major === 22 ? minor >= 17 : major === 24 ? minor >= 2 : major >= 25;
   if (!supported) throw new Error(`Node.js ${process.versions.node} does not report every connection. Use 22.17 or newer, or 24.2 or newer.`);
@@ -103,6 +104,7 @@ export async function startMixnet({ flows = new Flows(), timeout = 60000 } = {})
       return new Response(res.status === 204 ? null : body, { status: res.status, statusText: res.statusText, headers: res.headers });
     } catch (e) {
       flows.note(url, kinds, 0, 0, false);
+      if (tunnelIsDead(e)) onDead(e);
       throw e;
     }
   };

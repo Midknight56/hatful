@@ -4,6 +4,7 @@
 // That is about 14 MB a minute. So the page opens a tunnel when somebody needs it, and closes it after
 // two quiet minutes. The library cannot open a second tunnel after the first one, but a new thread can.
 import { makeLanes } from '../../count/lanes.mjs';
+import { tunnelIsDead } from '../../count/tunnel.mjs';
 
 const QUIET = 120000;
 const LATE = 60000; // a tunnel that does not open, or does not answer, in a minute is dead
@@ -48,7 +49,11 @@ function start() {
       if (!w) return;
       waiting.delete(data.id);
       clearTimeout(w.late);
-      if (data.error) return w.fail(new Error(data.error));
+      if (data.error) {
+        w.fail(new Error(data.error));
+        if (tunnelIsDead(data.error)) close('the way out of the mixnet went silent'); // the next question opens a new tunnel
+        return;
+      }
       const { body, ...head } = data.answer;
       w.done(new Response(body.byteLength ? body : null, head));
     };
