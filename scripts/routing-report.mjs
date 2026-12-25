@@ -28,6 +28,7 @@ let lost = 0;
 const patient = async (fn) => {
   for (let left = 3; ; left--) {
     try { return await fn(); } catch (e) { if (!left) throw e; lost += 1; }
+    await new Promise((r) => setTimeout(r, 2000)); // a busy server gets a moment
   }
 };
 const timed = async (fn) => {
@@ -152,6 +153,7 @@ async function report(net, address) {
 
   // The visitor's part runs beside this one.
   const asJson = (body) => ({ method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+  const newest = (await (await fetch(address + '/api/round')).json()).events[0]; // the last thing that happened on BNB Chain
   let tipQuestion; // the light server's own form of "how high is the chain", as our counter asks it
   await new LightServer({ url: lightServer, fetch: async (url, { method, headers, body }) => { tipQuestion = [url, { method, headers, body: [...body] }]; throw new Error('only written down'); } }).tip().catch(() => {});
   const tell = JSON.stringify({ rpc: cfg.rpc, tip: tipQuestion, board: [cfg.rpc, asJson({ jsonrpc: '2.0', id: 1, method: 'eth_call', params: [board, 'latest'] })] });
@@ -169,15 +171,14 @@ async function report(net, address) {
   const mixnet = await startMixnet();
   console.log(`tunnel ready after ${mixnet.setupMs} ms`);
   const provider = new ethers.JsonRpcProvider(cfg.rpc, cfg.chainId, { staticNetwork: true }); // it uses the mixnet now
-  const [old] = await patient(() => provider.getLogs({ address: chain.hatful, fromBlock: chain.fromBlock, toBlock: chain.fromBlock + 900 }));
-  const sent = ethers.Transaction.from(await patient(() => provider.getTransaction(old.transactionHash)));
-  if (sent.hash !== old.transactionHash) throw new Error('the old transaction could not be put together again');
+  const sent = ethers.Transaction.from(await patient(() => provider.getTransaction(newest.tx)));
+  if (sent.hash !== newest.tx) throw new Error('the old transaction could not be put together again');
   const light = (use) => (send) => use(new LightServer({ url: lightServer, fetch: send }));
   const tip = await patient(() => new LightServer({ url: lightServer, fetch: mixnet.mixFetch }).tip());
   const known = fs.existsSync(root(`data/${net}/notes.json`)) ? JSON.parse(fs.readFileSync(root(`data/${net}/notes.json`), 'utf8')).notes.find((n) => n.gift) : null;
   const flows = [
     { what: 'BNB Chain: read the round contract', ask: chainAsk(cfg.rpc, 'eth_call', [board, 'latest']) },
-    { what: 'BNB Chain: read what happened in the round', ask: chainAsk(cfg.rpc, 'eth_getLogs', [{ address: chain.hatful, fromBlock: ethers.toQuantity(chain.fromBlock), toBlock: ethers.toQuantity(chain.fromBlock + 900) }]) },
+    { what: 'BNB Chain: read what happened in the round', ask: chainAsk(cfg.rpc, 'eth_getLogs', [{ address: chain.hatful, fromBlock: ethers.toQuantity(newest.block - 900), toBlock: ethers.toQuantity(newest.block) }]) },
     { what: 'BNB Chain: send a signed transaction (one that the chain already has)', ask: chainAsk(cfg.rpc, 'eth_sendRawTransaction', [sent.serialized]) },
     { what: 'Zcash: ask for the newest block', ask: light((s) => s.tip()) },
     { what: 'Zcash: read 20 blocks', ask: light((s) => s.blocks(tip - 19, tip)) },
