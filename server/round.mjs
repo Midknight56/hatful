@@ -9,6 +9,7 @@ import { toZat } from '../count/gifts.mjs';
 export const GIFT_SIZES = ['0.0005', '0.001', '0.002']; // ZEC. Fixed sizes, so an odd amount cannot point at one giver.
 export const MATCH_SIZES = ['0.005', '0.01', '0.02'];
 const NOTE = /^hatful gift( [0-9a-f]{64})?$/;
+const COUNT_GAS = 350000n; // to post one count and to make it final (measured: 334,054)
 
 /** An error that the visitor may read. */
 export const no = (status, text) => Object.assign(new Error(text), { status });
@@ -29,6 +30,7 @@ export class Round {
     this.causes = chain.causes.map((c) => ({ ...c, ...zcashFile.causes.find((z) => z.wallet === c.wallet) }));
     this.network = zcashFile.network;
     this.keeper = new Keeper({ hat: this.hat, poster: who.poster, counters: who.counters, causes: this.causes, zcash, log });
+    this.countsLeft = Infinity; // how many counts the keeper's coins still pay for
     this.house = null; // the coins of the house wallet: { ready, all }. null: no wallet here, or it is down
     this.problem = null;
     this.busy = null;
@@ -55,6 +57,7 @@ export class Round {
       await this.keeper.tick();
       await this.readEvents();
       if (this.passesDone % 4 === 0 || this.houseGives() === 'soon') await this.lookAtHouse();
+      if (this.passesDone % 4 === 0) await this.lookAtCoins();
       this.passesDone += 1;
       this.goodAt = Date.now();
       this.problem = null;
@@ -62,6 +65,13 @@ export class Round {
       this.problem = e.shortMessage || e.message;
       this.log('pass failed:', this.problem);
     }
+  }
+
+  /** The keeper pays BNB Chain's fees and a bond for each count. On a test chain its coins never end. */
+  async lookAtCoins() {
+    if (!this.cfg.feeGwei) return;
+    const oneCount = COUNT_GAS * ethers.parseUnits(this.cfg.feeGwei, 'gwei') + BigInt(this.keeper.state.rules.bond);
+    this.countsLeft = Number(await this.provider.getBalance(this.who.poster.address) / oneCount);
   }
 
   /** The house wallet only helps visitors. When it is down, the counting goes on. */
@@ -125,7 +135,7 @@ export class Round {
       causes: state.causes.map((c) => ({ ...c, address: this.causes.find((x) => x.id === c.id).address, key: this.causes.find((x) => x.id === c.id).key })),
       events: this.past.events.slice(0, 24),
       house: { giftSizes: GIFT_SIZES, matchSizes: MATCH_SIZES, gives: this.houseGives() },
-      problem: this.problem,
+      problem: this.problem ?? (this.countsLeft < 1 ? 'it waits for practice coins to pay the fees of BNB Chain. Every gift is safe on Zcash and is counted then.' : null),
     };
   }
 
@@ -196,6 +206,7 @@ export class Round {
     // address needs no coins, and nobody can follow coins from the giver to it.
     pass: async ({ causeId, holder, depth, root, mark, points }) => {
       if (!this.passes) throw no(503, 'this round has no passes');
+      if (this.countsLeft < 3) throw no(503, 'the keeper saves its last coins for the counts. Try again later.');
       const c = this.cause(causeId);
       if (!ethers.isAddress(holder)) throw no(400, 'that is not a BNB Chain address');
       const number = (n) => { if (!/^\d{1,78}$/.test(String(n))) throw no(400, 'that is not a proof'); return BigInt(n); };
