@@ -29,14 +29,16 @@ export class Round {
     this.passes = chain.pass ? new ethers.Contract(chain.pass, abis.pass, provider) : null;
     this.causes = chain.causes.map((c) => ({ ...c, ...zcashFile.causes.find((z) => z.wallet === c.wallet) }));
     this.network = zcashFile.network;
-    this.birthday = zcashFile.birthday;
     this.keeper = new Keeper({ hat: this.hat, poster: who.poster, counters: who.counters, causes: this.causes, zcash, log });
-    this.house = { start: null, balance: null };
+    this.house = { balance: null };
     this.problem = null;
     this.busy = null;
     this.passesDone = 0;
+    this.look = 0;
+    // What is kept belongs to one round. A test chain that starts again uses the same addresses again.
+    const id = `${chain.hatful} ${chain.deployedAt}`;
     const kept = fs.existsSync(dataFile) ? JSON.parse(fs.readFileSync(dataFile, 'utf8')) : null;
-    this.past = kept?.hatful === chain.hatful ? kept : { hatful: chain.hatful, next: chain.fromBlock, seen: '', events: [] };
+    this.past = kept?.id === id ? kept : { id, next: chain.fromBlock, seen: '', events: [], house: null };
   }
 
   /** One pass. A second call while one runs waits for that one. */
@@ -54,7 +56,8 @@ export class Round {
       await this.readEvents();
       if (this.zcash.house && this.passesDone % 4 === 0) {
         this.house.balance = Number(await this.zcash.house.balance());
-        this.house.start ??= this.house.balance;
+        const day = new Date().toISOString().slice(0, 10);
+        if (this.past.house?.day !== day) { this.past.house = { day, start: this.house.balance }; this.keep(); }
       }
       this.passesDone += 1;
       this.problem = null;
@@ -64,23 +67,36 @@ export class Round {
     }
   }
 
-  /** What happened on BNB Chain, newest first. It asks only when the round has changed. */
+  /**
+   * What happened on BNB Chain, newest first. It asks only when the round has changed or a job was
+   * done. Then it looks three times and a few blocks back, because not every public node of BNB
+   * Chain knows the newest block at once.
+   */
   async readEvents() {
     const { causes, postTotal } = this.keeper.state;
     const now = JSON.stringify([postTotal, causes.map((c) => c.chain)]);
-    if (now === this.past.seen && this.passesDone % 40 !== 0) return;
-    const tip = await this.provider.getBlockNumber();
-    while (this.past.next <= tip) {
-      const to = Math.min(tip, this.past.next + 900);
-      const logs = await this.provider.getLogs({ address: [this.chain.hatful, ...(this.chain.pass ? [this.chain.pass] : [])], fromBlock: this.past.next, toBlock: to });
-      for (const l of logs) {
+    if (now !== this.past.seen) this.look = 3;
+    if (!this.look && this.passesDone % 40 !== 0) return;
+    this.look = Math.max(0, this.look - 1);
+    const tip = Number(await this.provider.send('eth_blockNumber', [])); // `getBlockNumber` may give an older answer
+    const known = new Set(this.past.events.map((e) => e.tx + e.index));
+    const address = [this.chain.hatful, this.chain.pass].filter(Boolean);
+    for (let from = Math.max(this.chain.fromBlock, this.past.next - 30); from <= tip; from = this.past.next) {
+      const to = Math.min(tip, from + 900);
+      for (const l of await this.provider.getLogs({ address, fromBlock: from, toBlock: to })) {
         const e = this.hat.interface.parseLog(l) ?? this.passes?.interface.parseLog(l);
-        if (e) this.past.events.unshift({ name: e.name, args: plain(e.args.toObject()), tx: l.transactionHash, block: l.blockNumber });
+        if (!e || known.has(l.transactionHash + l.index)) continue;
+        this.past.events.push({ name: e.name, args: plain(e.args.toObject()), tx: l.transactionHash, block: l.blockNumber, index: l.index });
       }
       this.past.next = to + 1;
     }
-    this.past.seen = now;
+    this.past.events.sort((a, b) => b.block - a.block || b.index - a.index);
     this.past.events.length = Math.min(this.past.events.length, 60);
+    this.past.seen = now;
+    this.keep();
+  }
+
+  keep() {
     fs.mkdirSync(path.dirname(this.dataFile), { recursive: true });
     fs.writeFileSync(this.dataFile, JSON.stringify(this.past));
   }
@@ -93,7 +109,7 @@ export class Round {
       // What a visitor's own BNB Chain wallet needs to know about this chain.
       chain: { chainId: cfg.chainId, name: cfg.label, rpc: process.env.HATFUL_PUBLIC_RPC || cfg.rpc, coin: cfg.coin, explorer: cfg.explorer, practice: true },
       mixnet: this.mixnet ? { on: true, tunnelReadyMs: this.mixnet.setupMs } : { on: false },
-      zcash: { tip: state.tip, from: this.birthday, lightServer: this.zcash.lightServer },
+      zcash: { tip: state.tip, from: this.zcash.from, lightServer: this.zcash.lightServer },
       rules: state.rules, chainTime: state.chainTime, updatedAt: state.updatedAt,
       causes: state.causes.map((c) => ({ ...c, address: this.causes.find((x) => x.id === c.id).address, key: this.causes.find((x) => x.id === c.id).key })),
       events: this.past.events.slice(0, 24),
@@ -102,8 +118,8 @@ export class Round {
     };
   }
 
-  // The house keeps half of its practice coins for later visitors.
-  canGive() { return this.house.balance !== null && this.house.balance > this.house.start / 2; }
+  // Each day the house gives at most a fifth of what it had that morning. So it never runs dry.
+  canGive() { return this.house.balance !== null && this.house.balance > 0.8 * (this.past.house?.start ?? Infinity); }
 
   cause(id) {
     const c = this.causes.find((x) => x.id === Number(id));
@@ -128,7 +144,7 @@ export class Round {
       if (!this.zcash.house) throw no(503, 'this server has no house wallet');
       if (!GIFT_SIZES.includes(size)) throw no(400, 'pick one of the gift sizes');
       if (!NOTE.test(note)) throw no(400, 'that note is not in the right form');
-      if (!this.canGive()) throw no(429, 'the house keeps the rest of its practice coins for later visitors');
+      if (!this.canGive()) throw no(429, 'the house wallet gave enough for today. It gives again tomorrow.');
       const txid = await this.zcash.house.sendHidden(c.address, size, note);
       this.zcash.remember(c.id, txid, size);
       this.log(`house gift ${size} to cause ${c.id}: ${txid}`);
@@ -188,6 +204,7 @@ export class Round {
     });
     this.queue = job.catch(() => {});
     const answer = await job;
+    this.look = 3;
     this.pass();
     return answer;
   }

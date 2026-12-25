@@ -25,30 +25,31 @@ export function houseWallet() {
 }
 
 /**
+ * @param from      the first Zcash block of the round
  * @param causes    [{ id, key }]
  * @param fetch     the fetch to use. The keeper passes the one of the Nym mixnet.
  * @param dataDir   where the blocks and the counted notes are kept, so a restart does not read them again
  * @param depth     how deep a block must be before its gifts are counted (1 = the newest block)
  */
-export async function realZcash({ zcash, causes, fetch, dataDir, depth = 1 }) {
+export async function realZcash({ network, from, causes, fetch, dataDir, depth = 1 }) {
   const counter = await loadCounter(fs.readFileSync(root('counter/counter.wasm')));
-  const url = process.env.ZCASH_LIGHT_SERVER || LIGHT_SERVERS[zcash.network];
+  const url = process.env.ZCASH_LIGHT_SERVER || LIGHT_SERVERS[network];
   const server = new LightServer({ url, fetch });
   fs.mkdirSync(dataDir, { recursive: true });
-  const shelf = new Shelf(path.join(dataDir, `blocks-from-${zcash.birthday}.bin`), zcash.birthday);
+  const shelf = new Shelf(path.join(dataDir, `blocks-from-${from}.bin`), from);
   const stateFile = path.join(dataDir, 'notes.json');
   const who = causes.map((c) => c.id + ' ' + c.key).join('\n');
   let saved = null;
   if (fs.existsSync(stateFile)) {
     const kept = JSON.parse(fs.readFileSync(stateFile, 'utf8'));
-    if (kept.who === who && kept.from === zcash.birthday) saved = kept;
+    if (kept.who === who && kept.from === from) saved = kept;
   }
   // Blocks that are on the shelf are not asked for again.
   const stored = {
     transaction: (txid) => server.transaction(txid),
     blocks: async (from, to) => shelf.take(from, to) ?? shelf.put(from, await server.blocks(from, to)),
   };
-  const book = new Book({ counter, server: stored, causes, from: zcash.birthday, saved });
+  const book = new Book({ counter, server: stored, causes, from, saved });
   const back = book.goBack.bind(book);
   book.goBack = (n) => { back(n); shelf.cut(book.next); }; // the chain changed: the newest blocks are read again
   const payments = new Map();
@@ -56,11 +57,12 @@ export async function realZcash({ zcash, causes, fetch, dataDir, depth = 1 }) {
   return {
     test: false,
     lightServer: url,
+    from,
     async refresh() {
       const tip = (await server.tip()) - (depth - 1);
       if (tip >= book.next) {
         await book.readTo(tip);
-        fs.writeFileSync(stateFile, JSON.stringify({ who, from: zcash.birthday, ...book.save() }));
+        fs.writeFileSync(stateFile, JSON.stringify({ who, from, ...book.save() }));
       }
       return book.next - 1;
     },
@@ -80,8 +82,8 @@ export async function realZcash({ zcash, causes, fetch, dataDir, depth = 1 }) {
   };
 }
 
-export function fakeZcash({ causes, blockSeconds = Number(process.env.HATFUL_TEST_BLOCK_SECONDS || 3) }) {
-  let tip = 1000;
+export function fakeZcash({ causes, from, blockSeconds = Number(process.env.HATFUL_TEST_BLOCK_SECONDS || 3) }) {
+  let tip = from;
   let balance = 1;
   const payments = new Map(causes.map((c) => [c.id, []]));
   const causeOf = Object.fromEntries(causes.map((c) => [c.address, c.id]));
@@ -95,6 +97,7 @@ export function fakeZcash({ causes, blockSeconds = Number(process.env.HATFUL_TES
   return {
     test: true,
     lightServer: null,
+    from,
     refresh: async () => tip,
     count: (cause, height) => countAt(payments.get(cause), height),
     waiting: (cause) => payments.get(cause).filter((e) => !(e.blockheight > 0)).map((e) => ({ txid: e.txid, amount: e.amount })),

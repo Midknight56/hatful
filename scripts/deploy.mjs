@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import { ethers } from 'ethers';
 import { roles, networkOf, root } from '../server/config.mjs';
 import { loadEnv } from '../server/env.mjs';
+import { LIGHT_SERVERS, LightServer } from '../count/zcash.mjs';
 
 loadEnv();
 
@@ -22,7 +23,7 @@ const NAMES = ['Books for a school', 'A well for a village', 'Food for street ca
 // is written in the test itself.
 const TEST_SIGNER_KEY = '0x' + '11'.repeat(31) + '42';
 const signersFile = root('deployments/practice-signers.json');
-const signers = net === 'test' ? { cause2: ethers.computeAddress(new ethers.SigningKey(TEST_SIGNER_KEY).publicKey) }
+const signers = cfg.testKeys && net !== 'local' ? { cause2: ethers.computeAddress(new ethers.SigningKey(TEST_SIGNER_KEY).publicKey) }
   : fs.existsSync(signersFile) ? JSON.parse(fs.readFileSync(signersFile, 'utf8')) : {};
 const DAY = 24 * 3600;
 
@@ -47,9 +48,13 @@ if (balance === 0n || balance < needs) {
 const token = await deploy('PracticeZec', []);
 console.log('fee coins left:', ethers.formatEther(await provider.getBalance(r.organizer.address)));
 const now = (await provider.getBlock('latest')).timestamp;
+// The round counts from this Zcash block on. On a real network that is the newest block of today.
+const openHeight = Number(process.env.HATFUL_OPEN_HEIGHT)
+  || (cfg.testKeys ? zcash.birthday : await new LightServer({ url: LIGHT_SERVERS[zcash.network] }).tip());
 const hat = await deploy('Hatful', [
   token.target,
-  cfg.closeHeight ?? zcash.birthday + 400000, // last Zcash block of the round
+  openHeight,
+  openHeight + 400000, // last Zcash block of the round. This practice round ends by time, long before it.
   now + (cfg.roundDays ?? 30) * DAY, // no new count after this time
   cfg.challengeSeconds,
   cfg.resolveSeconds,
@@ -70,7 +75,7 @@ for (let i = 0; i < Math.min(zcash.causes.length, causeLimit); i++) {
 }
 
 // On a real network the sponsor and the poster pay their own fees, so the organizer shares its coins.
-if (net !== 'local' && net !== 'test') {
+if (!cfg.testKeys) {
   const left = await provider.getBalance(r.organizer.address);
   for (const [who, share] of [[r.poster, 50n], [r.sponsor, 30n]]) {
     if (left >= ethers.parseEther('0.0001') && (await provider.getBalance(who.address)) === 0n) {
@@ -80,7 +85,7 @@ if (net !== 'local' && net !== 'test') {
   }
 }
 
-const out = { network: net, chainId: cfg.chainId, hatful: hat.target, token: token.target, pass: pass.target, proofChecker: checker.target, fromBlock: block, deployedAt: new Date().toISOString(), causes };
+const out = { network: net, chainId: cfg.chainId, hatful: hat.target, token: token.target, pass: pass.target, proofChecker: checker.target, openHeight, fromBlock: block, deployedAt: new Date().toISOString(), causes };
 fs.mkdirSync(root('deployments'), { recursive: true });
 fs.writeFileSync(root(`deployments/${net}.json`), JSON.stringify(out, null, 2) + '\n');
 console.log('wrote deployments/' + net + '.json with', causes.length, 'causes');

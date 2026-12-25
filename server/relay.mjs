@@ -5,6 +5,7 @@ export class PublicPage {
   constructor({ url, key, fetch, round, log }) {
     if (!key) throw new Error('HATFUL_PUBLIC_KEY is not set');
     Object.assign(this, { url: url.replace(/\/$/, ''), key, fetch, round, log, answers: [], sent: '', fast: 0 });
+    this.every = 1000 * Number(process.env.VISIT_SECONDS || 12);
   }
 
   start() { this.loop(); }
@@ -12,7 +13,7 @@ export class PublicPage {
   async loop() {
     try { await this.visit(); } catch (e) { this.log('public page:', e.message); }
     // After a job the next visit comes soon, because a visitor waits for the answer.
-    setTimeout(() => this.loop(), Date.now() < this.fast ? 4000 : 12000);
+    setTimeout(() => this.loop(), Date.now() < this.fast ? Math.min(4000, this.every) : this.every);
   }
 
   async visit() {
@@ -32,8 +33,8 @@ export class PublicPage {
       this.answers.unshift(...answers); // bring them along next time
       throw e;
     }
-    this.sent = mark;
-    const { jobs } = await res.json();
+    const { jobs, again } = await res.json();
+    this.sent = again ? '' : mark; // a new desk asks for the whole news
     for (const job of jobs) {
       this.fast = Date.now() + 120000;
       this.round.run(job.kind, job.args)

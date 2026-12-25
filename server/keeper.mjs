@@ -119,7 +119,7 @@ export class Keeper {
       };
     });
     const rules = {
-      challengeSeconds: Number(board.challengeWindow), closeHeight: Number(board.closeHeight), postDeadline: Number(board.postDeadline),
+      challengeSeconds: Number(board.challengeWindow), openHeight: Number(board.openHeight), closeHeight: Number(board.closeHeight), postDeadline: Number(board.postDeadline),
       bond: String(board.bond), unitsPerZat: String(board.unitsPerZat),
     };
     return { tip, rules, causes, chainTime: Number(board.time), postTotal: Number(board.postTotal), updatedAt: now };

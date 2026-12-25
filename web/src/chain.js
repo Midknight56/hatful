@@ -41,12 +41,12 @@ async function signerOn(chain) {
 }
 
 /** A sponsor locks a match from their own wallet. `say` gets a plain line before each step. */
-export async function lockMatchFromWallet({ chain, hatful, token, causeId, zat, say = () => {} }) {
+export async function lockMatchFromWallet({ chain, hatful, token, causeId, units, say = () => {} }) {
   const signer = await signerOn(chain);
   const me = await signer.getAddress();
   const coin = new Contract(token, TOKEN, signer);
   const round = new Contract(hatful, HATFUL, signer);
-  const amount = BigInt(zat);
+  const amount = BigInt(units);
   if (chain.practice && (await coin.balanceOf(me)) < amount) {
     say('Your wallet asks to take free practice match tokens.');
     await (await coin.mint(me, amount)).wait();

@@ -1,0 +1,8 @@
+{
+  // The public page: the files of web/ (packed into dist/ by scripts/build-public.mjs) and one
+  // small function in front of the desk. See docs/RUN.md.
+  "name": "hatful",
+  "pages_build_output_dir": "../../dist",
+  "compatibility_date": "2026-12-20",
+  "durable_objects": { "bindings": [{ "name": "DESK", "class_name": "Desk", "script_name": "hatful-desk" }] }
+}

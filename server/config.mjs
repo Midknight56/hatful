@@ -7,11 +7,14 @@ import { ethers } from 'ethers';
 const here = path.dirname(fileURLToPath(import.meta.url));
 export const root = (p = '') => path.join(here, '..', p);
 
+// A test chain on this computer. Its keys are the public test keys every developer knows.
+const TEST = { chainId: 31337, testKeys: true, challengeSeconds: 4, resolveSeconds: 600, bond: '0.001', explorer: null, label: 'Local test chain', coin: 'ETH' };
 const NETWORKS = {
-  // A test chain on this computer. Its keys are the public test keys every developer knows.
-  local: { rpc: 'http://127.0.0.1:8545', chainId: 31337, challengeSeconds: 20, resolveSeconds: 600, bond: '0.001', explorer: null, label: 'Local test chain', coin: 'ETH' },
-  // The same, on another port, for the automated play-through.
-  test: { rpc: 'http://127.0.0.1:8546', chainId: 31337, challengeSeconds: 4, resolveSeconds: 600, bond: '0.001', explorer: null, label: 'Local test chain', coin: 'ETH' },
+  local: { ...TEST, rpc: 'http://127.0.0.1:8545', challengeSeconds: 20 },
+  // The same, on other ports, for the three automated play-throughs in the folder e2e/.
+  test: { ...TEST, rpc: 'http://127.0.0.1:8546' },
+  recorded: { ...TEST, rpc: 'http://127.0.0.1:8547' },
+  relayed: { ...TEST, rpc: 'http://127.0.0.1:8549' },
   // A local chain that is treated like a real network: keys from the keys file, fee sharing, the
   // small bond. It is for a rehearsal before the first run on the BNB practice network.
   rehearsal: { rpc: 'http://127.0.0.1:8548', chainId: 31337, challengeSeconds: 5, resolveSeconds: 600, bond: '0.00001', needsCoins: '0.0012', explorer: null, label: 'Local rehearsal chain', coin: 'ETH' },
@@ -45,7 +48,7 @@ function keysFromFile() {
 /** The signers of each job in a practice round. */
 export function roles(net, provider) {
   const wallet = (i) => {
-    if (net === 'local' || net === 'test') return ethers.HDNodeWallet.fromPhrase(TEST_WORDS, '', `m/44'/60'/0'/0/${i}`).connect(provider);
+    if (networkOf(net).testKeys) return ethers.HDNodeWallet.fromPhrase(TEST_WORDS, '', `m/44'/60'/0'/0/${i}`).connect(provider);
     return new ethers.Wallet(keysFromFile()[i], provider);
   };
   const managed = (i) => new ethers.NonceManager(wallet(i));

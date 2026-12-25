@@ -13,6 +13,10 @@ tmp/
 web/vendor/
 deployments/local.json
 deployments/test.json
+deployments/recorded.json
+deployments/relayed.json
+dist/
+.wrangler/
 deployments/rehearsal.json
 e2e/out/
 *.log

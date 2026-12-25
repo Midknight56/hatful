@@ -13,6 +13,7 @@ const here = (p) => new URL(p, import.meta.url);
 const real = JSON.parse(fs.readFileSync(here('real-blocks.json'), 'utf8'));
 const blocks = Buffer.from(real.blocks, 'base64');
 const payments = Object.fromEntries(Object.entries(real.payments).map(([k, v]) => [k, Buffer.from(v, 'base64')]));
+const spend = JSON.parse(fs.readFileSync(here('spend-blocks.json'), 'utf8')); // made by counter/tests/spend.rs
 const wasm = fs.readFileSync(here('../../counter/counter.wasm'));
 
 // A stand in for the light server, with the real answers.
@@ -90,6 +91,39 @@ test('a gift that only our own list holds is found out by the independent server
   assert.deepEqual(await ask(server())(gifts), []);
   const invented = { ...gifts[0], zat: gifts[0].zat * 100 };
   assert.deepEqual(await ask(server())([gifts[1], invented]), [invented]);
+});
+
+/** Helpers as the page has them, but without threads: each part is read alone, by its own counter. */
+const helpers = async (causes) => {
+  const c = await loadCounter(wasm);
+  const fresh = () => { c.start(true); for (const { key } of causes) c.addKey(key); return c; };
+  return { atOnce: 3, open: async (body) => fresh().scan(body), sealedNote: async (...a) => fresh().sealedNote(...a) };
+};
+
+test('helpers that look for the gifts first give the same books', async () => {
+  const [alone, helped] = [await book(), await book({ opener: await helpers(real.causes) })];
+  await alone.readTo(real.to);
+  await helped.readTo(real.to);
+  assert.equal(helped.notes.length, 2);
+  assert.deepEqual(helped.save(), alone.save());
+});
+
+test('a cause that spends a gift holds less and keeps its gift count, in every way of reading', async () => {
+  const parts = spend.blocks.map((b) => Buffer.from(b, 'hex'));
+  const from = { async blocks(a, b) { return new Uint8Array(Buffer.concat(parts.slice(a - 10, b - 9))); } };
+  for (const step of [1, 2, 3]) {
+    for (const opener of [null, await helpers(spend.causes)]) {
+      const b = new Book({ counter: await loadCounter(wasm), server: from, causes: spend.causes, from: 10, step, opener });
+      b.openNotes = async () => { for (const n of b.notes) if (n.gift) n.words = ''; }; // these payments have no full copy
+      await b.readTo(12);
+      const is = (cause, at) => { const c = b.count(cause, at); return [c.gifts, Number(c.heldZat)]; };
+      const how = `${step} blocks at a time, ${opener ? 'with' : 'without'} helpers`;
+      assert.deepEqual(is(1, 10), [1, 100000], how);
+      assert.deepEqual(is(1, 11), [1, 70000], how); // 60,000 of change and 10,000 that it paid to itself
+      assert.deepEqual(is(1, 12), [2, 120000], how);
+      assert.deepEqual(is(2, 12), [1, 20000], how); // a gift from the other cause
+    }
+  }
 });
 
 test('a wrong key, a broken block and a refused question say so in plain words', async () => {

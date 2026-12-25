@@ -8,92 +8,9 @@
 //
 // Nothing here can spend. Nothing here needs an account, a wallet or a password.
 import { countNotes } from './gifts.mjs';
+import { fromHex } from './light-server.mjs';
 
-/** Public light servers that answer a browser page. */
-export const LIGHT_SERVERS = {
-  test: 'https://zcash-testnet.chainsafe.dev',
-  main: 'https://zcash-mainnet.chainsafe.dev',
-};
-const SERVICE = '/cash.z.wallet.sdk.rpc.CompactTxStreamer/';
-
-// ---- the few messages that go to a light server, in protobuf ----
-const number = (n) => {
-  const out = [];
-  let v = BigInt(n);
-  do { const b = Number(v & 0x7fn); v >>= 7n; out.push(v ? b | 0x80 : b); } while (v);
-  return out;
-};
-const field = (id, bytes) => [...number((id << 3) | 2), ...number(bytes.length), ...bytes];
-const blockId = (height) => [0x08, ...number(height)];
-const frame = (message) => {
-  const out = new Uint8Array(5 + message.length);
-  new DataView(out.buffer).setUint32(1, message.length);
-  out.set(message, 5);
-  return out;
-};
-
-/** The parts of one protobuf message: [field number, number or bytes]. */
-function* parts(bytes) {
-  let at = 0;
-  const num = () => { let v = 0n, s = 0n, b; do { b = bytes[at++]; v |= BigInt(b & 0x7f) << s; s += 7n; } while (b & 0x80); return Number(v); };
-  while (at < bytes.length) {
-    const tag = num();
-    if ((tag & 7) === 0) yield [tag >> 3, num()];
-    else if ((tag & 7) === 2) { const n = num(); yield [tag >> 3, bytes.subarray(at, at += n)]; }
-    else throw new Error('the light server sent a message of an unknown kind');
-  }
-}
-
-export const toHex = (bytes) => Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
-export const fromHex = (hex) => Uint8Array.from(hex.match(/../g) ?? [], (h) => parseInt(h, 16));
-
-/** One public light server. It sees which blocks are asked for, and nothing about the keys. */
-export class LightServer {
-  constructor({ url, fetch: get = globalThis.fetch.bind(globalThis), timeoutMs = 60000 }) {
-    Object.assign(this, { url: url.replace(/\/$/, ''), get, timeoutMs });
-  }
-
-  async ask(method, message) {
-    const res = await this.get(this.url + SERVICE + method, {
-      method: 'POST',
-      headers: { 'content-type': 'application/grpc-web+proto', 'x-grpc-web': '1', accept: 'application/grpc-web+proto' },
-      body: frame(message),
-      signal: AbortSignal.timeout(this.timeoutMs),
-    });
-    if (!res.ok) throw new Error(`the light server answered ${res.status}`);
-    // When a request is refused at once, the reason stands in the headers and the body is empty.
-    const refused = res.headers.get('grpc-status');
-    if (refused && refused !== '0') throw new Error(`the light server refused: ${res.headers.get('grpc-message') || 'no reason given'} (code ${refused})`);
-    return new Uint8Array(await res.arrayBuffer());
-  }
-
-  /** The first message of an answer. */
-  static first(body) {
-    if (body.length < 5 || body[0] & 0x80) {
-      const why = /grpc-message:\s*(.*)/i.exec(new TextDecoder().decode(body.subarray(5)))?.[1];
-      throw new Error('the light server sent no answer' + (why ? ': ' + why.trim() : ''));
-    }
-    return body.subarray(5, 5 + new DataView(body.buffer, body.byteOffset).getUint32(1));
-  }
-
-  /** Height of the newest block. */
-  async tip() {
-    for (const [id, value] of parts(LightServer.first(await this.ask('GetLatestBlock', [])))) if (id === 1) return value;
-    throw new Error('the light server did not say how high the chain is');
-  }
-
-  /** Whole compact blocks from one height to another, both included, as the counter reads them. */
-  blocks(from, to) {
-    return this.ask('GetBlockRange', [...field(1, blockId(from)), ...field(2, blockId(to))]);
-  }
-
-  /** One whole transaction, as it stands on the chain. */
-  async transaction(txid) {
-    const id = [...fromHex(txid)].reverse();
-    for (const [f, value] of parts(LightServer.first(await this.ask('GetTransaction', field(3, id))))) if (f === 1) return value;
-    throw new Error('the light server does not know this payment');
-  }
-}
+export { LIGHT_SERVERS, LightServer } from './light-server.mjs';
 
 /**
  * The same blocks and payments, from the address of the page itself. Every visitor loads the same
@@ -150,6 +67,7 @@ export async function loadCounter(wasm) {
     start: (linked) => c.start(linked ? 1 : 0),
     addKey: (key) => Number(new TextDecoder().decode(withBytes(new TextEncoder().encode(key), (at, n) => c.add_key(at, n)))),
     watch: (key, mark) => void withBytes(fromHex(mark), (at, n) => c.watch(key, at, n)),
+    known: (found) => void withBytes(new TextEncoder().encode(found.map((f) => `${f.txid} ${f.pool} ${f.index} ${f.key}`).join('\n')), (at, n) => c.known(at, n)),
     scan: (body) => json(withBytes(body, (at, n) => c.scan(at, n))),
     sealedNote: (key, note, tx) => {
       const action = fromHex(note.action);
@@ -183,9 +101,12 @@ export class Book {
    * @param causes [{ id, key }] with each cause's public counting key
    * @param from   the first block to read. No gift is older than the round itself.
    * @param saved  what `save()` gave earlier, to go on from there
+   * @param opener { atOnce, open(body), sealedNote(key, note, tx) } finds the notes of several parts
+   *               at the same time, in other threads. This counter then opens only those, checks the
+   *               order of the blocks and follows the spent notes, which takes almost no time.
    */
-  constructor({ counter, server, causes, from, step = 1000, saved = null }) {
-    Object.assign(this, { counter, server, causes, from, step });
+  constructor({ counter, server, causes, from, step = 1000, saved = null, opener = null }) {
+    Object.assign(this, { counter, server, causes, from, step, opener });
     this.next = saved?.next ?? from;
     this.notes = structuredClone(saved?.notes ?? []);
     this.read = { blocks: 0, actions: 0, bytes: 0 };
@@ -208,22 +129,35 @@ export class Book {
   async readTo(height, say = () => {}) {
     const start = this.next;
     let backs = 0;
+    let ahead = this.next; // the first block that nobody has asked for yet
+    const parts = []; // parts on their way, in order
     while (this.next <= height) {
-      const body = await this.server.blocks(this.next, Math.min(height, this.next + this.step - 1));
+      while (parts.length < (this.opener?.atOnce ?? 1) && ahead <= height) {
+        const to = Math.min(height, ahead + this.step - 1);
+        const part = this.server.blocks(ahead, to).then(async (body) => ({ body, to, opened: await this.opener?.open(body) }));
+        part.catch(() => {}); // it is looked at when its turn comes
+        parts.push(part);
+        ahead = to + 1;
+      }
+      const { body, to, opened } = await parts.shift();
       try {
-        this.take(body);
+        this.take(body, opened);
       } catch (e) {
         if (!/the chain changed/.test(e.message) || ++backs > 3) throw e;
         this.goBack(BACK);
+        parts.length = 0;
+        ahead = this.next;
         continue;
       }
+      if (this.next <= to) { parts.length = 0; ahead = this.next; } // it sent less than we asked for
       await this.openNotes();
       say({ from: start, at: this.next - 1, to: height, notes: this.notes });
     }
   }
 
   /** Takes in the next blocks. They must begin right after the last one that is read. */
-  take(body) {
+  take(body, opened = null) {
+    if (opened) this.counter.known(opened.found);
     const got = this.counter.scan(body);
     if (!got.blocks || got.first !== this.next) throw new Error(`the light server did not send block ${this.next}`);
     // A note can be found and spent inside one answer, so the new notes are added first.
@@ -243,7 +177,10 @@ export class Book {
   async openNotes(atOnce = 6) {
     const todo = this.notes.filter((n) => n.gift && n.words === undefined);
     const one = async () => {
-      for (let n = todo.shift(); n; n = todo.shift()) n.words = noteWords(this.counter.sealedNote(this.ids.indexOf(n.cause), n, await this.server.transaction(n.txid)));
+      for (let n = todo.shift(); n; n = todo.shift()) {
+        const [key, tx] = [this.ids.indexOf(n.cause), await this.server.transaction(n.txid)];
+        n.words = noteWords(this.opener ? await this.opener.sealedNote(key, n, tx) : this.counter.sealedNote(key, n, tx));
+      }
     };
     await Promise.all(Array.from({ length: Math.min(atOnce, todo.length) }, one));
   }

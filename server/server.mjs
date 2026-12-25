@@ -31,14 +31,15 @@ if (process.env.HATFUL_MIXNET === '1') {
 const fetchOut = mixnet?.mixFetch ?? globalThis.fetch;
 const provider = new ethers.JsonRpcProvider(cfg.rpc, cfg.chainId, { staticNetwork: true });
 const causes = chain.causes.map((c) => ({ id: c.id, ...zcashFile.causes.find((z) => z.wallet === c.wallet) }));
-const zcash = process.env.HATFUL_TEST_ZCASH === '1' ? fakeZcash({ causes })
-  : await realZcash({ zcash: zcashFile, causes, fetch: fetchOut, dataDir: root(`data/${net}`), depth: Number(process.env.HATFUL_DEPTH || 1) });
+const zcash = process.env.HATFUL_TEST_ZCASH === '1' ? fakeZcash({ causes, from: chain.openHeight })
+  : await realZcash({ network: zcashFile.network, from: chain.openHeight, causes, fetch: fetchOut, dataDir: root(`data/${net}`), depth: Number(process.env.HATFUL_DEPTH || 1) });
 const round = new Round({ chain, zcashFile, cfg, abis, provider, who: roles(net, provider), zcash, mixnet, dataFile: root(`data/${net}/events.json`), log });
 
 // ---- the page on this computer ----
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.json': 'application/json', '.wasm': 'application/wasm' };
 const webRoot = root('web');
-const headers = headersFor({ alsoAsk: net === 'local' || net === 'test' ? [cfg.rpc] : [] });
+// On a test chain the page also asks this computer itself: the chain, and the test's own light server.
+const headers = headersFor({ alsoAsk: [cfg.rpc, zcash.lightServer].filter((url) => cfg.testKeys && url?.startsWith('http://127.0.0.1:')) });
 
 function sendJson(res, status, body) {
   res.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store' });

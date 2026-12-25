@@ -5,6 +5,7 @@ const ZEC = 100000000n;
 const BOND = ethers.parseEther('0.001');
 const WINDOW = 600;
 const RESOLVE = 3600;
+const OPEN_HEIGHT = 10n;
 const CLOSE_HEIGHT = 5000000n;
 const WEEK = 7 * 24 * 3600;
 
@@ -19,7 +20,7 @@ async function setup({ zSigner = ethers.ZeroAddress, token = null } = {}) {
   const deadline = (await time.latest()) + WEEK;
   const counters = [c1, c2, c3];
   const hat = await (await ethers.getContractFactory('Hatful')).deploy(
-    token.target, CLOSE_HEIGHT, deadline, WINDOW, RESOLVE, BOND, counters.map((c) => c.address), 2,
+    token.target, OPEN_HEIGHT, CLOSE_HEIGHT, deadline, WINDOW, RESOLVE, BOND, counters.map((c) => c.address), 2,
   );
   await hat.addCause('Cause one', keyHash('uviewtest1one'), cause1.address, zSigner);
   await hat.addCause('Cause two', keyHash('uviewtest1two'), cause2.address, ethers.ZeroAddress);
@@ -77,4 +78,4 @@ function zcashSign(privateKey, message, { compressed = true } = {}) {
 
 const zcashAddressOf = (privateKey) => ethers.computeAddress(new ethers.SigningKey(privateKey).publicKey);
 
-module.exports = { ZEC, BOND, WINDOW, RESOLVE, CLOSE_HEIGHT, WEEK, keyHash, tally, setup, accept, signCount, signReject, zcashSign, zcashAddressOf };
+module.exports = { ZEC, BOND, WINDOW, RESOLVE, OPEN_HEIGHT, CLOSE_HEIGHT, WEEK, keyHash, tally, setup, accept, signCount, signReject, zcashSign, zcashAddressOf };

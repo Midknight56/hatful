@@ -1,7 +1,7 @@
 const { expect } = require('chai');
 const { ethers } = require('hardhat');
 const { time } = require('@nomicfoundation/hardhat-network-helpers');
-const { ZEC, BOND, WINDOW, RESOLVE, CLOSE_HEIGHT, WEEK, keyHash, tally, setup, accept, signCount, signReject, zcashSign, zcashAddressOf } = require('./helpers.cjs');
+const { ZEC, BOND, WINDOW, RESOLVE, OPEN_HEIGHT, CLOSE_HEIGHT, WEEK, keyHash, tally, setup, accept, signCount, signReject, zcashSign, zcashAddressOf } = require('./helpers.cjs');
 
 describe('Hatful: a locked match that hidden gifts unlock', () => {
   describe('setting up a round', () => {
@@ -9,7 +9,7 @@ describe('Hatful: a locked match that hidden gifts unlock', () => {
       const [a] = await ethers.getSigners();
       const coarse = await (await ethers.getContractFactory('TestToken')).deploy(6, 0);
       const Hatful = await ethers.getContractFactory('Hatful');
-      await expect(Hatful.deploy(coarse.target, CLOSE_HEIGHT, (await time.latest()) + WEEK, WINDOW, RESOLVE, BOND, [a.address], 1))
+      await expect(Hatful.deploy(coarse.target, OPEN_HEIGHT, CLOSE_HEIGHT, (await time.latest()) + WEEK, WINDOW, RESOLVE, BOND, [a.address], 1))
         .to.be.revertedWith('match token must have 8 decimals or more');
     });
 
@@ -104,6 +104,7 @@ describe('Hatful: a locked match that hidden gifts unlock', () => {
       const { hat, poster } = await setup();
       await expect(hat.connect(poster).postCount(1, tally(100, 1), { value: BOND - 1n })).to.be.revertedWith('send the exact bond');
       await expect(hat.connect(poster).postCount(1, tally(CLOSE_HEIGHT + 1n, 1), { value: BOND })).to.be.revertedWith('after the close of the round');
+      await expect(hat.connect(poster).postCount(1, tally(OPEN_HEIGHT - 1n, 1), { value: BOND })).to.be.revertedWith('before the round began');
       await hat.connect(poster).postCount(1, tally(100, 1), { value: BOND });
       await expect(hat.connect(poster).postCount(1, tally(101, 1), { value: BOND })).to.be.revertedWith('another count is not settled yet');
       await time.increase(WINDOW);
@@ -289,7 +290,7 @@ describe('Hatful: a locked match that hidden gifts unlock', () => {
       await accept(hat, poster, 1, 100, 5n, 1, keyHash('gifts'), keyHash('passes'));
       await hat.connect(poster).postCount(2, tally(120, 9n, 3), { value: BOND });
       const b = await hat.board();
-      expect([b.closeHeight, b.bond, b.matchToken, b.unitsPerZat, b.postTotal]).to.deep.equal([CLOSE_HEIGHT, BOND, token.target, 1n, 2n]);
+      expect([b.openHeight, b.closeHeight, b.bond, b.matchToken, b.unitsPerZat, b.postTotal]).to.deep.equal([OPEN_HEIGHT, CLOSE_HEIGHT, BOND, token.target, 1n, 2n]);
       expect(b.causes.map((c) => c.name)).to.deep.equal(['Cause one', 'Cause two']);
       expect([b.causes[0].peakHeld, b.causes[0].passRoot, b.causes[1].locked]).to.deep.equal([5n, keyHash('passes'), ZEC]);
       expect([b.open[0].status, b.open[1].status, b.open[1].tally.gifts]).to.deep.equal([0n, 1n, 3n]);

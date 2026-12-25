@@ -7,7 +7,7 @@ import { root } from '../server/config.mjs';
 
 fs.rmSync(root('web/vendor'), { recursive: true, force: true });
 const out = await build({
-  entryPoints: ['wallet', 'chain', 'private'].map((name) => root(`web/src/${name}.js`)), outdir: root('web/vendor'),
+  entryPoints: ['wallet', 'chain', 'private', 'opener'].map((name) => root(`web/src/${name}.js`)), outdir: root('web/vendor'),
   bundle: true, splitting: true, format: 'esm', target: 'es2022', minify: true, legalComments: 'none', metafile: true, logLevel: 'error',
   conditions: ['browser'], chunkNames: 'part-[hash]',
 });

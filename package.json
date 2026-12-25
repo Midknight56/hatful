@@ -11,8 +11,10 @@
     "test:count": "node --test count/test/*.test.mjs",
     "node": "hardhat node",
     "demo": "npm run build:web && node scripts/demo.mjs",
-    "e2e": "npm run build:web && node e2e/run.mjs",
+    "e2e": "npm run build:web && node e2e/run.mjs && node e2e/count.mjs && node e2e/public.mjs",
     "build:web": "hardhat compile --quiet && node scripts/build-web.mjs",
+    "build:public": "npm run build:web && node scripts/build-public.mjs",
+    "deploy:public": "npm run build:public && npx --yes wrangler@4.177.0 deploy -c relay/desk/wrangler.jsonc && npx --yes wrangler@4.177.0 pages deploy --cwd relay/page --branch main --commit-dirty=true",
     "check:text": "node scripts/check-text.mjs"
   },
   "devDependencies": {

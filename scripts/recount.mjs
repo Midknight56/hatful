@@ -1,51 +1,80 @@
-// Count it yourself. This reads each cause's gifts from YOUR OWN look only wallet server (made from
-// the public counting keys in deployments/zcash-practice.json) and compares the result with what
-// the contract on BNB Chain has accepted. It sends nothing and it cannot spend anything.
-// Usage: node scripts/recount.mjs [local|bscTestnet]
+// Count it yourself. This reads every Zcash block since the round began from a public light server,
+// opens the gifts with the causes' public counting keys, and compares the result with what the
+// contract on BNB Chain has accepted. It needs no wallet, it sends nothing and it can spend nothing.
+// Usage: node scripts/recount.mjs [network] [--second]
+//   network    local, or bscTestnet (when you leave it out)
+//   --second   asks a wallet server that other people wrote (zecd) for the same counts at many
+//              blocks, and writes docs/second-opinion.json. See docs/RUN.md for how to run one.
 import fs from 'node:fs';
 import { ethers } from 'ethers';
 import { loadEnv, need } from '../server/env.mjs';
-import { loadRound, networkOf } from '../server/config.mjs';
+import { loadRound, networkOf, root } from '../server/config.mjs';
+import { countAt, fromZat, sameTally } from '../count/gifts.mjs';
+import { Book, LIGHT_SERVERS, LightServer, loadCounter } from '../count/zcash.mjs';
 import { Zecd, readSecret } from '../count/zecd.mjs';
-import { countAt, fromZat } from '../count/gifts.mjs';
 
 loadEnv();
-const net = process.argv[2] || 'local';
+const net = process.argv.slice(2).find((a) => !a.startsWith('--')) || 'bscTestnet';
 const cfg = networkOf(net);
-const { chain, zcash, hatfulAbi } = loadRound(net);
+const { chain, zcash, abis } = loadRound(net);
 const provider = new ethers.JsonRpcProvider(cfg.rpc, cfg.chainId, { staticNetwork: true });
-const hat = new ethers.Contract(chain.hatful, hatfulAbi, provider);
-const url = process.env.ZCASH_COUNTER_RPC || 'http://127.0.0.1:' + zcash.counterPort;
-const password = readSecret(need('ZCASH_COUNTER_PASSWORD'));
+const board = await new ethers.Contract(chain.hatful, abis.hatful, provider).board();
+const causes = chain.causes.map((c) => ({ ...c, key: zcash.causes.find((z) => z.wallet === c.wallet).key }));
+
+const from = Number(board.openHeight);
+const url = process.env.ZCASH_LIGHT_SERVER || LIGHT_SERVERS[zcash.network];
+const server = new LightServer({ url });
+const book = new Book({ counter: await loadCounter(fs.readFileSync(root('counter/counter.wasm'))), server, causes, from });
+const tip = await server.tip();
+console.log(`Round ${chain.hatful} on ${cfg.label}. Counting blocks ${from} to ${tip} from ${url} with the public keys only.`);
+const t0 = Date.now();
+await book.readTo(tip);
+console.log(`Read ${book.read.blocks} blocks and tried ${book.read.actions} sealed notes in ${((Date.now() - t0) / 1000).toFixed(1)} seconds.\n`);
 
 let different = 0;
-console.log(`Round ${chain.hatful} on ${net}. Counting with the public keys only.\n`);
-for (const c of chain.causes) {
-  const key = zcash.causes.find((z) => z.wallet === c.wallet).key;
-  const on = await hat.getCause(c.id);
+const wrong = (text) => { different += 1; return text; };
+for (const c of causes) {
+  const on = board.causes[c.id - 1];
   // The key on the chain is a fingerprint. It must be the fingerprint of the key we count with.
-  const keyOk = ethers.sha256(ethers.toUtf8Bytes(key)) === on.keyHash;
-  const wallet = new Zecd({ url, password, wallet: c.wallet });
-  const payments = await wallet.payments();
-  const tip = await wallet.height();
-  const now = countAt(payments, tip);
-  const lines = [`${c.name}`, `  counting key matches the fingerprint on BNB Chain: ${keyOk ? 'yes' : 'NO'}`];
-  if (!keyOk) different++;
+  const keyOk = ethers.sha256(ethers.toUtf8Bytes(c.key)) === on.keyHash;
+  const now = book.count(c.id);
+  const lines = [c.name, `  the counting key fits its fingerprint on BNB Chain: ${keyOk ? 'yes' : wrong('NO')}`];
   if (Number(on.lastHeight) === 0) {
     lines.push('  BNB Chain has accepted no count yet.');
   } else {
-    const then = countAt(payments, Number(on.lastHeight));
-    const same = then.gifts === Number(on.gifts) && then.root === on.giftsRoot;
-    if (!same) different++;
-    lines.push(`  at Zcash block ${on.lastHeight}: my count is ${then.gifts} gifts, ${fromZat(then.heldZat)} ZEC held`);
-    lines.push(`  BNB Chain accepted ${on.gifts} gifts with the ${same ? 'SAME' : 'DIFFERENT'} fingerprint of the gift list`);
-    lines.push(`  highest balance BNB Chain has seen: ${fromZat(on.peakHeld)} ZEC. Match paid: ${fromZat(on.paid)} of ${fromZat(on.locked)} pZEC`);
-    if (on.paid > on.peakHeld) { different++; lines.push('  WRONG: more match was paid than the cause ever held'); }
+    const then = book.count(c.id, Number(on.lastHeight));
+    const same = then.gifts === Number(on.gifts) && then.root === on.giftsRoot && then.passRoot === on.passRoot && then.heldZat <= on.peakHeld;
+    lines.push(`  at Zcash block ${on.lastHeight} I count ${then.gifts} gifts and ${fromZat(then.heldZat)} ZEC. BNB Chain accepted ${on.gifts} gifts, and its list has ${same ? 'the SAME fingerprint' : wrong('ANOTHER fingerprint')}.`);
+    lines.push(`  match paid: ${ethers.formatUnits(on.paid, 8 + String(board.unitsPerZat).length - 1)} of ${ethers.formatUnits(on.locked, 8 + String(board.unitsPerZat).length - 1)} pZEC`);
+    if (on.paid / board.unitsPerZat > on.peakHeld) lines.push(wrong('  WRONG: more match was paid than the cause ever held'));
   }
-  lines.push(`  now, at Zcash block ${tip}: ${now.gifts} gifts, ${fromZat(now.heldZat)} ZEC held`);
+  lines.push(`  now, at block ${tip}: ${now.gifts} gifts, ${fromZat(now.heldZat)} ZEC held`);
   console.log(lines.join('\n') + '\n');
 }
-console.log(different ? `${different} things do not match. Challenge the count.` : 'Everything matches.');
-// Let the open connections close by themselves. A hard exit trips an error in Node on Windows.
-provider.destroy();
+
+if (process.argv.includes('--second')) {
+  const password = readSecret(need('ZCASH_COUNTER_PASSWORD'));
+  const rows = [];
+  for (const c of causes) {
+    const wallet = new Zecd({ url: need('ZCASH_COUNTER_RPC'), password, wallet: c.wallet });
+    const [payments, last] = [await wallet.payments(), Math.min(tip, await wallet.height())];
+    // At each block where something happened, one block before it, and at the newest block of both.
+    const changes = book.notes.filter((n) => n.cause === c.id).flatMap((n) => [n.height, n.spentAt]).filter(Boolean);
+    const heights = [...new Set([...changes.flatMap((h) => [h - 1, h]), last])].filter((h) => h >= from && h <= last).sort((a, b) => a - b);
+    for (const height of heights) {
+      const [mine, theirs] = [book.count(c.id, height), countAt(payments, height)];
+      rows.push({ cause: c.name, height, ours: { gifts: mine.gifts, zec: fromZat(mine.heldZat) }, theirs: { gifts: theirs.gifts, zec: fromZat(theirs.heldZat) }, sameFingerprint: mine.root === theirs.root, same: sameTally(mine, theirs) });
+    }
+  }
+  const bad = rows.filter((r) => !r.same);
+  different += bad.length;
+  for (const r of rows) console.log(`${r.same ? 'same     ' : 'DIFFERENT'}  block ${r.height}  ${r.cause}: ours ${r.ours.gifts} gifts and ${r.ours.zec} ZEC, theirs ${r.theirs.gifts} gifts and ${r.theirs.zec} ZEC`);
+  fs.writeFileSync(root('docs/second-opinion.json'), JSON.stringify({
+    what: 'The same counts from two programs that share no code: our counter (counter/) and zecd, the open source Zcash wallet server of Valar Group.',
+    made: new Date().toISOString(), round: chain.hatful, network: cfg.label, blocks: [from, tip], compared: rows.length, same: rows.length - bad.length, different: bad.length, rows,
+  }, null, 2) + '\n');
+  console.log(`\n${rows.length - bad.length} of ${rows.length} counts are the same in both programs. Written to docs/second-opinion.json.\n`);
+}
+console.log(different ? `${different} things do not fit. Challenge the count.` : 'Everything fits.');
+provider.destroy(); // a hard exit trips an error in Node on Windows
 process.exitCode = different ? 1 : 0;

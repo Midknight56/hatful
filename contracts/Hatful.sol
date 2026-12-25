@@ -80,6 +80,7 @@ contract Hatful is ReentrancyGuard, EIP712 {
     /// @notice Everything a page needs to show the round, in one answer.
     struct Board {
         uint64 time; // the clock of BNB Chain
+        uint64 openHeight;
         uint64 closeHeight;
         uint64 postDeadline;
         uint32 challengeWindow;
@@ -101,6 +102,9 @@ contract Hatful is ReentrancyGuard, EIP712 {
     /// @notice Units of the match token that match one zatoshi (1 ZEC = 100,000,000 zatoshi).
     uint256 public immutable unitsPerZat;
     address public immutable organizer;
+    /// @notice First Zcash block whose gifts count in this round. With it, every counter begins at
+    ///         the same place, so two honest counts are always the same.
+    uint64 public immutable openHeight;
     /// @notice Last Zcash block whose gifts count in this round.
     uint64 public immutable closeHeight;
     /// @notice BNB Chain time after which no new count and no new match is accepted.
@@ -143,6 +147,7 @@ contract Hatful is ReentrancyGuard, EIP712 {
 
     constructor(
         address token,
+        uint64 openHeight_,
         uint64 closeHeight_,
         uint64 postDeadline_,
         uint32 challengeWindow_,
@@ -153,11 +158,13 @@ contract Hatful is ReentrancyGuard, EIP712 {
     ) EIP712("Hatful", "2") {
         uint8 decimals = IERC20Metadata(token).decimals();
         require(decimals >= 8 && decimals <= 24, "match token must have 8 decimals or more");
+        require(openHeight_ < closeHeight_, "the round ends before it begins");
         require(postDeadline_ > block.timestamp, "deadline is in the past");
         require(quorum_ > 0 && quorum_ <= counters_.length, "bad quorum");
         matchToken = IERC20(token);
         unitsPerZat = 10 ** (decimals - 8);
         organizer = msg.sender;
+        openHeight = openHeight_;
         closeHeight = closeHeight_;
         postDeadline = postDeadline_;
         challengeWindow = challengeWindow_;
@@ -219,6 +226,7 @@ contract Hatful is ReentrancyGuard, EIP712 {
         Cause storage c = _cause(causeId);
         require(msg.value == bond, "send the exact bond");
         require(block.timestamp <= postDeadline, "the round is over");
+        require(tally.height >= openHeight, "before the round began");
         require(tally.height <= closeHeight, "after the close of the round");
         require(tally.height > c.lastHeight, "an older count is already accepted");
         require(c.waitingPost == 0, "another count is not settled yet");
@@ -395,6 +403,7 @@ contract Hatful is ReentrancyGuard, EIP712 {
     /// @notice The whole round in one answer: the rules, every cause, and every open count.
     function board() external view returns (Board memory b) {
         b.time = uint64(block.timestamp);
+        b.openHeight = openHeight;
         b.closeHeight = closeHeight;
         b.postDeadline = postDeadline;
         b.challengeWindow = challengeWindow;

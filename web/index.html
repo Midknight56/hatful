@@ -37,10 +37,27 @@
     <div id="notice" class="notice" hidden></div>
     <section id="causes" class="causes" aria-label="The causes in this round"></section>
 
-    <section class="panel" id="check" aria-label="Check it yourself">
-      <h2>Check it yourself</h2>
-      <p>Nothing here asks you to trust this page. The match sits in a contract on BNB Chain. Each cause's counting key is public, so anyone can add up its gifts again.</p>
+    <section class="panel" id="again" aria-label="Count it yourself">
+      <h2>Count it yourself</h2>
+      <p>You do not have to trust this page. Press the button. Your own browser reads every Zcash block of this round and opens the gifts with the public keys. Then it asks BNB Chain and an independent Zcash server if they say the same.</p>
+      <button type="button" id="again-go" class="btn felt">Count the round in my browser</button>
+      <div id="again-bar" class="bar thin" role="img" aria-label="How much is read" hidden><i></i></div>
+      <p id="again-say" class="result" role="status"></p>
+      <ul id="again-ticks" class="ticks"></ul>
+    </section>
+
+    <section class="panel" id="passes" aria-label="The giver's pass">
+      <h2>Show that you gave, and not which gift</h2>
+      <p>Each gift from this page carries a random number in its sealed note. With the secret behind that number, your browser can prove <b>"one of these gifts is mine"</b>, and nobody learns which one. BNB Chain checks the proof and gives a pass to any address you name. Other apps can open a door for that pass.</p>
+      <ul id="pass-list" class="passes"></ul>
+    </section>
+
+    <section class="panel" id="check" aria-label="The facts of this round">
+      <h2>The facts of this round</h2>
       <dl id="facts" class="facts"></dl>
+      <h3>Where this page sends its questions</h3>
+      <p>A question about one gift can give the giver away. So such questions go through the Nym mixnet, which hides your network address. If the mixnet is down, they are not sent. The browser blocks every other way out.</p>
+      <ul id="flows" class="flows"></ul>
       <h3>For a cause: move your payout with your Zcash wallet</h3>
       <p>A cause needs no BNB and no BNB wallet. It signs one line of text in its Zcash wallet. The contract on BNB Chain checks that signature by itself.</p>
       <form id="payout" class="payout">
@@ -51,6 +68,7 @@
       </form>
       <h3>What still shows</h3>
       <ul class="plain">
+        <li>A pass hides a giver among the givers of that cause. When a cause has only a few gifts, a guess is easy. So wait for more gifts before you ask for a pass.</li>
         <li>The amount and the time of every gift. That is the price of a public count. So gifts come in a few fixed sizes.</li>
         <li>The cause's total. It can never be hidden again once its key is public.</li>
         <li>A cause can give to itself, and nobody can see that. The count proves that gifts arrived, not who sent them. So a sponsor should lock a match only for a cause it trusts.</li>
@@ -74,14 +92,17 @@
       <div id="give-sizes" class="sizes" role="radiogroup" aria-label="Gift size"></div>
       <div class="ways">
         <button type="button" id="give-noir" class="btn felt">Pay with NoirWallet</button>
-        <p class="hint">Your wallet asks you to approve. It sends a hidden payment with a sealed note. This page never learns who you are.</p>
+        <p class="hint">Your wallet asks you to approve. It sends a hidden payment with a sealed note. This page does not keep who you are.</p>
         <button type="button" id="give-house" class="btn brass">Drop a practice gift</button>
-        <p class="hint">The house wallet pays a real hidden payment on the Zcash practice network for you.</p>
+        <p id="give-house-hint" class="hint">The house wallet pays a real hidden payment on the Zcash practice network for you.</p>
         <button type="button" id="give-own" class="btn line">Pay from my own Zcash wallet</button>
         <div id="give-address" class="address" hidden>
           <p class="hint">Send the size you picked to this address, from any Zcash wallet set to the practice network.</p>
           <code id="give-addr-text"></code>
           <div class="row"><button type="button" id="give-copy" class="btn small line">Copy the address</button><a id="give-link" class="btn small line" href="#">Open my wallet</a></div>
+          <p class="hint">For a giver's pass later, put this line in the note of the payment. "Open my wallet" does it for you.</p>
+          <code id="give-note-text"></code>
+          <div class="row"><button type="button" id="give-note-copy" class="btn small line">Copy the note</button></div>
         </div>
       </div>
       <p id="give-result" class="result" role="status"></p>

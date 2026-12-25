@@ -29,7 +29,7 @@ use zcash_note_encryption::{batch, try_compact_note_decryption, try_note_decrypt
 /// first 52 bytes of the sealed note.
 pub const ACTION_BYTES: usize = 32 + 32 + 32 + 52;
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum Pool {
     Ironwood,
     Orchard,
@@ -87,6 +87,8 @@ pub struct Counter {
     last: Option<(u64, [u8; 32])>,
     /// True when every block must follow the one before it.
     pub linked: bool,
+    /// Where the received notes of the next blocks are, when helpers have looked for them already.
+    known: Option<HashMap<(String, Pool, usize), usize>>,
 }
 
 /// What one call of `scan` read.
@@ -305,11 +307,11 @@ where
     batch::try_compact_note_decryption(keys, &outputs).into_iter().map(|r| r.map(|((note, _), key)| (note, key))).collect()
 }
 
-fn open_change(key: &Key, action: &Action) -> Option<Note> {
+fn open_one(key: &PreparedIncomingViewingKey, action: &Action) -> Option<Note> {
     let c = action.compact.as_ref()?;
     match action.pool {
-        Pool::Ironwood => try_compact_note_decryption(&IronwoodDomain::for_compact_action(c), &key.change, c).map(|r| r.0),
-        Pool::Orchard => try_compact_note_decryption(&OrchardDomain::for_compact_action(c), &key.change, c).map(|r| r.0),
+        Pool::Ironwood => try_compact_note_decryption(&IronwoodDomain::for_compact_action(c), key, c).map(|r| r.0),
+        Pool::Orchard => try_compact_note_decryption(&OrchardDomain::for_compact_action(c), key, c).map(|r| r.0),
     }
 }
 
@@ -340,6 +342,26 @@ impl Counter {
         self.watch.insert(mark, key);
     }
 
+    /// Says where the received notes of the next blocks are. Trying every key on every payment is
+    /// nearly all of the work, so helpers can do that part for many blocks at the same time. Each
+    /// line is one note: the transaction number, the pool, the place in the pool, the key's number.
+    /// The next `scan` opens only these, and still finds spent notes and change by itself.
+    pub fn known(&mut self, lines: &str) -> Result<(), String> {
+        let mut known = HashMap::new();
+        for line in lines.lines() {
+            let part: Vec<&str> = line.split(' ').collect();
+            let [txid, pool, index, key] = part[..] else { return Err("a known note has four parts".into()) };
+            let pool = if pool == Pool::Ironwood.name() { Pool::Ironwood } else { Pool::Orchard };
+            let (index, key) = (index.parse().map_err(|_| "a place is a number")?, key.parse().map_err(|_| "a key's number is a number")?);
+            if key >= self.keys.len() {
+                return Err("no such key".into());
+            }
+            known.insert((txid.to_string(), pool, index), key);
+        }
+        self.known = Some(known);
+        Ok(())
+    }
+
     /// Reads a light server's answer: a list of whole blocks in a row.
     pub fn scan(&mut self, body: &[u8]) -> Result<Scan, String> {
         let (parts, closing) = messages(body)?;
@@ -352,6 +374,7 @@ impl Counter {
         // First open what can be opened, many at a time. That is much faster than one by one.
         let mut opened: HashMap<(usize, usize, usize), (Note, usize)> = HashMap::new();
         let keys: Vec<PreparedIncomingViewingKey> = self.keys.iter().map(|k| k.outside.clone()).collect();
+        let known = self.known.take();
         for pool in [Pool::Ironwood, Pool::Orchard] {
             let mut place = Vec::new();
             let mut actions = Vec::new();
@@ -368,7 +391,7 @@ impl Counter {
                     }
                 }
             }
-            if keys.is_empty() || actions.is_empty() {
+            if keys.is_empty() || actions.is_empty() || known.is_some() {
                 continue;
             }
             let results = match pool {
@@ -391,6 +414,15 @@ impl Counter {
                 }
             }
             for (t, tx) in block.txs.iter().enumerate() {
+                if let Some(known) = known.as_ref().filter(|k| !k.is_empty()) {
+                    let id = shown(&tx.id);
+                    for (a, action) in tx.actions.iter().enumerate() {
+                        let Some(key) = known.get(&(id.clone(), action.pool, action.index)) else { continue };
+                        if let Some(note) = open_one(&self.keys[*key].outside, action) {
+                            opened.insert((b, t, a), (note, *key));
+                        }
+                    }
+                }
                 let mut payers: Vec<usize> = Vec::new();
                 for action in &tx.actions {
                     let mark: [u8; 32] = action.bytes[..32].try_into().unwrap();
@@ -401,7 +433,7 @@ impl Counter {
                 }
                 for (a, action) in tx.actions.iter().enumerate() {
                     // Change can only be in a payment that this key made.
-                    let hit = opened.remove(&(b, t, a)).or_else(|| payers.iter().find_map(|k| open_change(&self.keys[*k], action).map(|n| (n, *k))));
+                    let hit = opened.remove(&(b, t, a)).or_else(|| payers.iter().find_map(|k| open_one(&self.keys[*k].change, action).map(|n| (n, *k))));
                     let Some((note, key)) = hit else { continue };
                     let mark = note.nullifier(&self.keys[key].full).to_bytes();
                     self.watch.insert(mark, key);
@@ -589,6 +621,14 @@ pub unsafe extern "C" fn watch(key: usize, at: *const u8, len: usize) -> i32 {
         }
         Err(_) => Err("a mark is 32 bytes long".into()),
     })
+}
+
+/// # Safety
+/// See `given`. The bytes are text: one line for each note that a helper found.
+#[no_mangle]
+pub unsafe extern "C" fn known(at: *const u8, len: usize) -> i32 {
+    let text = String::from_utf8_lossy(given(at, len)).into_owned();
+    say(COUNTER.with(|c| c.borrow_mut().known(&text)).map(|_| Vec::new()))
 }
 
 /// # Safety
