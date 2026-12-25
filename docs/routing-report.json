@@ -1,12 +1,12 @@
 {
- "made": "2026-12-25T19:13:04.766Z",
+ "made": "2026-12-25T19:56:10.694Z",
  "network": "bscTestnet",
  "round": "0x9c97B57Ff4d72cd38A49a52D2D89096b1E09BD5C",
  "node": "v24.19.0",
  "runs": 3,
  "page": "https://hatful.pages.dev",
  "keeper": {
-  "tunnelReadyMs": 6018,
+  "tunnelReadyMs": 5924,
   "tunnel": {
    "validator.nymtech.net:443": 3,
    "the entry gateway (port 9001)": 2
@@ -14,250 +14,316 @@
   "around": [],
   "controlCaught": true,
   "echo": {
-   "mixnet": "91.201.65.36",
+   "mixnet": "185.165.171.87",
    "differs": true
   },
   "flows": [
    {
     "what": "BNB Chain: read the round contract",
     "mixnet": [
-     824,
-     756,
-     1128
+     1027,
+     796,
+     662
     ],
     "direct": [
-     88,
-     73,
-     66
+     81,
+     81,
+     97
     ]
    },
    {
     "what": "BNB Chain: read what happened in the round",
     "mixnet": [
-     1883,
-     548,
-     658
+     694,
+     645,
+     674
     ],
     "direct": [
-     71,
-     93,
-     82
+     88,
+     79,
+     88
     ]
    },
    {
     "what": "BNB Chain: send a signed transaction (one that the chain already has)",
     "mixnet": [
-     857,
-     689,
-     842
+     858,
+     725,
+     680
     ],
     "direct": [
-     72,
-     91,
-     70
+     214,
+     112,
+     135
     ]
    },
    {
     "what": "Zcash: ask for the newest block",
     "mixnet": [
-     701,
-     1078,
-     629
+     649,
+     543,
+     722
     ],
     "direct": [
-     357,
-     239,
-     116
+     392,
+     247,
+     111
     ]
    },
    {
     "what": "Zcash: read 20 blocks",
     "mixnet": [
-     763,
-     1504,
-     1408
+     1366,
+     1597,
+     3496
     ],
     "direct": [
-     156,
-     109,
-     108
+     178,
+     188,
+     106
     ]
    },
    {
     "what": "Zcash: read one payment to a cause",
     "mixnet": [
-     2612,
-     2520,
-     3580
+     1938,
+     1767,
+     2901
     ],
     "direct": [
-     110,
-     115,
-     101
+     133,
+     126,
+     125
     ]
    }
   ]
  },
  "life": {
   "since": "2026-12-25T18:38:56.223Z",
-  "until": "2026-12-25T19:12:35.383Z",
-  "starts": 5,
+  "until": "2026-12-25T19:56:05.877Z",
+  "starts": 7,
   "around": [],
   "flows": [
    {
     "host": "zcash-testnet.chainsafe.dev",
     "kind": "GetLatestBlock",
-    "calls": 87,
+    "calls": 241,
     "failed": 0,
-    "bytes": 5655,
-    "medianMs": 771
+    "bytes": 15665,
+    "medianMs": 778
    },
    {
     "host": "zcash-testnet.chainsafe.dev",
     "kind": "GetBlockRange",
-    "calls": 44,
+    "calls": 117,
     "failed": 0,
-    "bytes": 98686,
-    "medianMs": 797
+    "bytes": 186457,
+    "medianMs": 778
    },
    {
     "host": "bsc-testnet-rpc.publicnode.com",
     "kind": "eth_call",
-    "calls": 91,
+    "calls": 248,
     "failed": 0,
-    "bytes": 550564,
-    "medianMs": 1664
+    "bytes": 1521572,
+    "medianMs": 1798
    },
    {
     "host": "bsc-testnet-rpc.publicnode.com",
     "kind": "eth_blockNumber",
-    "calls": 69,
+    "calls": 161,
     "failed": 0,
-    "bytes": 7463,
-    "medianMs": 689
+    "bytes": 15929,
+    "medianMs": 726
    },
    {
     "host": "bsc-testnet-rpc.publicnode.com",
     "kind": "eth_getLogs",
-    "calls": 28,
+    "calls": 84,
     "failed": 0,
-    "bytes": 13827,
-    "medianMs": 786
+    "bytes": 36822,
+    "medianMs": 798
    },
    {
     "host": "hatful.pages.dev",
     "kind": "/keeper",
-    "calls": 102,
+    "calls": 348,
     "failed": 0,
-    "bytes": 1577,
-    "medianMs": 1037
+    "bytes": 6570,
+    "medianMs": 913
    },
    {
     "host": "bsc-testnet-rpc.publicnode.com",
     "kind": "eth_getTransactionCount",
-    "calls": 7,
+    "calls": 13,
     "failed": 0,
-    "bytes": 286,
-    "medianMs": 712
+    "bytes": 535,
+    "medianMs": 746
    },
    {
     "host": "bsc-testnet-rpc.publicnode.com",
     "kind": "eth_estimateGas",
-    "calls": 7,
+    "calls": 13,
     "failed": 0,
-    "bytes": 305,
-    "medianMs": 1101
+    "bytes": 571,
+    "medianMs": 1491
    },
    {
     "host": "bsc-testnet-rpc.publicnode.com",
     "kind": "eth_sendRawTransaction",
-    "calls": 7,
+    "calls": 13,
     "failed": 0,
-    "bytes": 1063,
-    "medianMs": 727
+    "bytes": 1979,
+    "medianMs": 827
    },
    {
     "host": "bsc-testnet-rpc.publicnode.com",
     "kind": "eth_getTransactionReceipt",
-    "calls": 35,
+    "calls": 64,
     "failed": 0,
-    "bytes": 16242,
+    "bytes": 33626,
     "medianMs": 823
    },
    {
     "host": "zcash-testnet.chainsafe.dev",
     "kind": "GetTransaction",
-    "calls": 2,
+    "calls": 10,
     "failed": 0,
-    "bytes": 18400,
-    "medianMs": 2475
+    "bytes": 92000,
+    "medianMs": 2602
    }
   ]
  },
  "visitor": {
-  "said": "Done. 36 KB of blocks in 1 second.",
-  "tunnelReadyMs": 12313,
+  "said": "Done. 72 KB of blocks in 0.9 seconds.",
+  "tunnelReadyMs": 7104,
+  "firstAnswerMs": 21166,
   "asked": [
    {
-    "host": "zcash-testnet.chainsafe.dev",
+    "host": "hatful.pages.dev",
     "mixnet": true,
-    "ms": 12666,
-    "bytes": 65
+    "ms": 5566,
+    "bytes": 23
    },
    {
     "host": "bsc-testnet-rpc.publicnode.com",
     "mixnet": true,
-    "ms": 21022,
+    "ms": 11061,
     "bytes": 46
    },
    {
     "host": "bsc-testnet-rpc.publicnode.com",
     "mixnet": true,
-    "ms": 19145,
+    "ms": 14074,
+    "bytes": 103
+   },
+   {
+    "host": "zcash-testnet.chainsafe.dev",
+    "mixnet": true,
+    "ms": 5816,
+    "bytes": 65
+   },
+   {
+    "host": "bsc-testnet-rpc.publicnode.com",
+    "mixnet": true,
+    "ms": 596,
+    "bytes": 46
+   },
+   {
+    "host": "bsc-testnet-rpc.publicnode.com",
+    "mixnet": true,
+    "ms": 2382,
     "bytes": 6183
    },
    {
     "host": "zcash-testnet.chainsafe.dev",
     "mixnet": true,
-    "ms": 895,
+    "ms": 4191,
     "bytes": 1353
    },
    {
     "host": "zcash-testnet.chainsafe.dev",
     "mixnet": true,
-    "ms": 3566,
+    "ms": 4030,
+    "bytes": 476
+   },
+   {
+    "host": "zcash-testnet.chainsafe.dev",
+    "mixnet": true,
+    "ms": 6031,
+    "bytes": 476
+   },
+   {
+    "host": "zcash-testnet.chainsafe.dev",
+    "mixnet": true,
+    "ms": 5984,
     "bytes": 476
    }
   ],
   "refusedBy": "connect-src",
   "hosts": {
-   "hatful.pages.dev": 33,
-   "content-autofill.googleapis.com": 2,
+   "hatful.pages.dev": 29,
+   "content-autofill.googleapis.com": 1,
    "validator.nymtech.net": 14
   },
   "gateways": {
-   "nym-exit.node2.supermeia.com:9001": 2
+   "exit-node.finland-14.nym.cat:9001": 2
   },
   "emptyPage": {
-   "bsc-testnet-rpc.publicnode.com": 6
+   "bsc-testnet-rpc.publicnode.com": 6,
+   "zcash-testnet.chainsafe.dev": 6
   },
   "reachedDirect": [],
+  "ownNews": {
+   "the news": 2,
+   "the public block list and the payments in the count": 5
+  },
+  "ownFiles": [],
   "echo": {
-   "mixnet": "213.199.50.73",
+   "mixnet": "103.82.101.69",
    "differs": true
   },
-  "board": {
-   "mixnet": [
-    756,
-    1605,
-    1064
-   ],
-   "direct": [
-    208,
-    128,
-    133
-   ]
-  }
+  "flows": [
+   {
+    "what": "BNB Chain: read the round contract",
+    "mixnet": [
+     1558,
+     794,
+     839
+    ],
+    "direct": [
+     167,
+     524,
+     265
+    ]
+   },
+   {
+    "what": "Zcash: ask for the newest block",
+    "mixnet": [
+     702,
+     1090,
+     947
+    ],
+    "direct": [
+     298,
+     165,
+     164
+    ]
+   },
+   {
+    "what": "The page: ask for the answer to a job",
+    "mixnet": [
+     770,
+     843,
+     706
+    ],
+    "direct": [
+     45,
+     40,
+     44
+    ]
+   }
+  ]
  },
  "houseWallet": {
   "date": "2026-12-25",
@@ -278,6 +344,7 @@
   "An echo service sees another address for the visitor": true,
   "The browser refuses a direct call from the page": true,
   "The page reached no other host directly, by the browser's own network log": true,
+  "While the visitor did private things, the page asked its own host for no file": true,
   "The house wallet reaches Zcash through the mixnet, and not at all without it": true
  }
 }

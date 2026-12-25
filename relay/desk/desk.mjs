@@ -12,10 +12,10 @@ import { DurableObject } from 'cloudflare:workers';
  *   the keeper calls every 12 seconds      7,200 calls, and it writes at most one row a minute: 1,440
  *   350 jobs of about 20 questions each    7,000 calls, 4 rows each: 1,400
  *   an open page asks 5 times a minute     100 visitors of 20 minutes: 10,000 calls
- * That is about 24,000 calls and 3,000 rows. Passes come through the mixnet, where many visitors
- * share one address, so the limit for one address is higher there.
+ * That is about 24,000 calls and 3,000 rows. Jobs come through the mixnet, where many visitors share
+ * one address. So the limit for one address is loose, and the limit for all is the one that counts.
  */
-export const LIMITS = { gift: [3, 100], match: [3, 60], payout: [10, 40], pass: [25, 150] };
+export const LIMITS = { gift: [15, 100], match: [10, 60], payout: [10, 40], pass: [25, 150] };
 
 const no = (status, error) => ({ status, body: { error } });
 const yes = (body) => ({ status: 200, body });
@@ -59,7 +59,7 @@ export class Desk extends DurableObject {
     const who = await hash(this.saltOf(day) + address);
     const [each, all] = LIMITS[kind];
     if (this.usedBy(day, 'all', kind) >= all) return no(429, 'That is all for today. The next day starts at midnight UTC.');
-    if (this.usedBy(day, who, kind) >= each) return no(429, `One visitor gets ${each} of these a day. Please come back tomorrow.`);
+    if (this.usedBy(day, who, kind) >= each) return no(429, `One address gets ${each} of these a day. Please come back tomorrow.`);
     for (const w of ['all', who]) this.sql.exec('INSERT INTO used VALUES (?, ?, ?, 1) ON CONFLICT DO UPDATE SET n = n + 1', day, w, kind);
     const id = crypto.randomUUID();
     this.sql.exec("INSERT INTO jobs VALUES (?, ?, ?, 'new', NULL, ?)", id, kind, JSON.stringify(args), now());

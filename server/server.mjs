@@ -29,7 +29,7 @@ if (process.env.HATFUL_MIXNET === '1') {
   mixnet = await startMixnet({ flows: new Flows(root(`data/${net}/flows.json`), chain.hatful) });
   log(`all calls go through the Nym mixnet (tunnel ready after ${mixnet.setupMs} ms)`);
   setInterval(() => {
-    mixnet.flows.data.around = [...new Set(mixnet.bypasses().map((c) => c.host))];
+    mixnet.flows.sawAround(mixnet.bypasses().map((c) => c.host));
     mixnet.flows.save();
   }, 30000);
 }

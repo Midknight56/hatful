@@ -6,6 +6,12 @@
 // nodes, and the entry node (any node on the list, on an encrypted web socket).
 export const MIXNET = ['https://validator.nymtech.net', 'wss:'];
 
+// A host can tell the browser to send it a report when a call to the page fails (Network Error
+// Logging). Cloudflare adds that to every answer by itself. The browser would then make direct
+// calls that no rule below can stop. When the answer already has these two lines, Cloudflare
+// leaves them alone, and the browser reports nothing.
+export const NO_REPORTS = { nel: '{"report_to":"none","max_age":0}', 'report-to': '{"group":"none","max_age":0,"endpoints":[]}' };
+
 export function headersFor({ alsoAsk = [] } = {}) {
   const rules = {
     'default-src': "'none'",
@@ -21,5 +27,6 @@ export function headersFor({ alsoAsk = [] } = {}) {
     'referrer-policy': 'no-referrer',
     'x-content-type-options': 'nosniff',
     'permissions-policy': 'camera=(), geolocation=(), microphone=()',
+    ...NO_REPORTS,
   };
 }

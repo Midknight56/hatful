@@ -12,13 +12,15 @@ import { loadRound, networkOf, root, providerOf } from '../server/config.mjs';
 import { countAt, fromZat, sameTally } from '../count/gifts.mjs';
 import { Book, LIGHT_SERVERS, LightServer, loadCounter } from '../count/zcash.mjs';
 import { Zecd, readSecret } from '../count/zecd.mjs';
+import { LIST_ABI } from '../server/agent.mjs';
 
 loadEnv();
 const net = process.argv.slice(2).find((a) => !a.startsWith('--')) || 'bscTestnet';
 const cfg = networkOf(net);
 const { chain, zcash, abis } = loadRound(net);
 const provider = providerOf(cfg);
-const board = await new ethers.Contract(chain.hatful, abis.hatful, provider).board();
+const hat = new ethers.Contract(chain.hatful, abis.hatful, provider);
+const board = await hat.board();
 const causes = chain.causes.map((c) => ({ ...c, key: zcash.causes.find((z) => z.wallet === c.wallet).key }));
 
 const from = Number(board.openHeight);
@@ -53,12 +55,21 @@ for (const c of causes) {
   console.log(lines.join('\n') + '\n');
 }
 
+// Anyone may post a count. This tells which ones came from the keeper that BNB Chain's public list of agents names.
+if (chain.agent) {
+  const wallet = await new ethers.Contract(chain.agent.list, LIST_ABI, provider).getAgentWallet(chain.agent.id);
+  const newest = Number(board.postTotal);
+  const posts = await Promise.all(Array.from({ length: Math.min(newest, 50) }, (_, i) => hat.getPost(newest - i)));
+  console.log(`Agent ${chain.agent.id} in the public list posted ${posts.filter((p) => p.poster === wallet).length} of the last ${posts.length} counts.\n`);
+}
+
 if (process.argv.includes('--second')) {
   const password = readSecret(need('ZCASH_COUNTER_PASSWORD'));
   const rows = [];
   for (const c of causes) {
     const wallet = new Zecd({ url: need('ZCASH_COUNTER_RPC'), password, wallet: c.wallet });
-    const [payments, last] = [await wallet.payments(), Math.min(tip, await wallet.height())];
+    const last = Math.min(tip, await wallet.height());
+    const payments = (await wallet.payments()).filter((p) => p.blockheight >= from); // older gifts belong to no round, or to another one
     // At each block where something happened, one block before it, and at the newest block of both.
     const changes = book.notes.filter((n) => n.cause === c.id).flatMap((n) => [n.height, n.spentAt]).filter(Boolean);
     const heights = [...new Set([...changes.flatMap((h) => [h - 1, h]), last])].filter((h) => h >= from && h <= last).sort((a, b) => a - b);

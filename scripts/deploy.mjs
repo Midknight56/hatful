@@ -27,7 +27,8 @@ const signers = cfg.testKeys && net !== 'local' ? { cause2: ethers.computeAddres
   : fs.existsSync(signersFile) ? JSON.parse(fs.readFileSync(signersFile, 'utf8')) : {};
 const DAY = 24 * 3600;
 
-// The match token and the proof checker never change, so a new round uses those of the last round.
+// The match token and the proof checker never change, so a new round uses those of the last round. The
+// keeper keeps its entry in the public list of agents too.
 const last = !cfg.testKeys && fs.existsSync(root(`deployments/${net}.json`)) ? JSON.parse(fs.readFileSync(root(`deployments/${net}.json`), 'utf8')) : {};
 async function deployOnce(name, before, dir) {
   if (before && (await provider.getCode(before)) !== '0x') {
@@ -102,7 +103,7 @@ const most = await purse.MAX_MINT();
 if ((await purse.balanceOf(r.sponsor.address)) < most / 2n) await (await purse.mint(r.sponsor.address, most)).wait();
 await (await purse.approve(hat.target, ethers.MaxUint256)).wait();
 
-const out = { network: net, chainId: cfg.chainId, hatful: hat.target, token: token.target, pass: pass.target, proofChecker: checker.target, openHeight, fromBlock: block, deployedAt: new Date().toISOString(), causes };
+const out = { network: net, chainId: cfg.chainId, hatful: hat.target, token: token.target, pass: pass.target, proofChecker: checker.target, openHeight, fromBlock: block, deployedAt: new Date().toISOString(), causes, ...(last.agent && { agent: last.agent }) };
 fs.mkdirSync(root('deployments'), { recursive: true });
 fs.writeFileSync(root(`deployments/${net}.json`), JSON.stringify(out, null, 2) + '\n');
 console.log('wrote deployments/' + net + '.json with', causes.length, 'causes');

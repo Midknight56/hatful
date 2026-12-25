@@ -6,12 +6,20 @@
 //   GET  /zcash/payment/<number>    one payment that is in the count
 //   POST /keeper                    the keeper's own door, with its key
 import { LIGHT_SERVERS, LightServer } from '../../../count/light-server.mjs';
+import { NO_REPORTS } from '../../../server/headers.mjs';
 
 const json = ({ status, body }) => Response.json(body, { status, headers: { 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' } });
 const no = (status, error) => json({ status, body: { error } });
 const MOST_BLOCKS = 1000;
 
-export async function onRequest({ request, env, waitUntil }) {
+export async function onRequest(question) {
+  const found = await answerTo(question);
+  const answer = new Response(found.body, found); // a kept answer cannot be changed, so this is a new one
+  for (const [name, value] of Object.entries(NO_REPORTS)) answer.headers.set(name, value);
+  return answer;
+}
+
+async function answerTo({ request, env, waitUntil }) {
   const { pathname, searchParams, origin } = new URL(request.url);
   const desk = env.DESK.get(env.DESK.idFromName('hatful'));
   const [, area, what, id, more] = pathname.split('/');

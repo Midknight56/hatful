@@ -116,6 +116,7 @@ export class Round {
     const { cfg, chain, keeper: { state } } = this;
     return {
       testMode: this.zcash.test, network: this.network, hatful: chain.hatful, token: chain.token, pass: chain.pass ?? null,
+      agent: chain.agent ? { id: chain.agent.id, list: chain.agent.list } : null, // see server/agent.mjs
       // What a visitor's own BNB Chain wallet needs to know about this chain.
       chain: { chainId: cfg.chainId, name: cfg.label, rpc: process.env.HATFUL_PUBLIC_RPC || cfg.rpc, coin: cfg.coin, explorer: cfg.explorer, practice: true },
       mixnet: this.mixnet ? { on: true, tunnelReadyMs: this.mixnet.setupMs } : { on: false },

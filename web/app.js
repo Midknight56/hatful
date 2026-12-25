@@ -30,20 +30,35 @@ const open = { match: new Set(), checks: new Map(), says: new Map(), busy: new S
 async function ask(path, body, send = fetch) {
   const res = await send(path, body ? { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) } : {});
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data.error || 'the server could not answer');
+  if (!res.ok) throw Object.assign(new Error(data.error || 'the server could not answer'), { answered: true });
   return data;
 }
 
+const JOBS = {
+  gift: 'The house wallet builds a hidden payment…',
+  match: 'The house sponsor locks the match on BNB Chain. This takes about half a minute…',
+  payout: 'BNB Chain checks the signature…',
+  pass: 'The proof is ready. BNB Chain checks it…',
+};
+
 /**
- * Asks the house for a job: a practice gift, a match, a payout move or a pass. On the public page
- * the keeper picks the job up and brings the answer back, so the page waits for it.
+ * Asks the house for a job: a practice gift, a match, a payout move or a pass. The question goes out
+ * through the mixnet, so this page's own host cannot tie the job to a visitor. On the public page the
+ * keeper picks the job up and brings the answer back, so the page waits for it.
+ *
+ * After a job the page does not ask for its news at once. It waits for its next usual time, because
+ * a direct question in the same second would tell its host who was behind the job.
  */
-async function job(kind, args, { send = fetch, base = '' } = {}) {
-  const first = await ask(`${base}/api/${kind}`, args, send);
+async function job(kind, args, say) {
+  const { wayTo } = await privately();
+  const send = await wayTo(location.origin, say);
+  say(JOBS[kind]);
+  // From here on, only the server's own word can tell that nothing was done.
+  const first = await ask(`${location.origin}/api/${kind}`, args, send).catch((e) => { throw Object.assign(e, { unsure: !e.answered }); });
   if (!first.job) return first;
-  for (let i = 0; i < 60; i++) {
+  for (const end = Date.now() + 120000; Date.now() < end;) {
     await new Promise((done) => setTimeout(done, 2000));
-    const now = await ask(`${base}/api/job/${first.job}`, undefined, send);
+    const now = await ask(`${location.origin}/api/job/${first.job}`, undefined, send).catch(() => ({}));
     if (now.done && now.ok) return now.answer;
     if (now.done) throw new Error(now.answer.error);
   }
@@ -171,13 +186,12 @@ function causeCard(c, now) {
 }
 
 // Runs one job for a cause card, shows its progress on the card, and never runs two at once.
-async function onCard(c, job) {
+async function onCard(c, work) {
   if (open.busy.has(c.id)) return;
   open.busy.add(c.id);
   const say = (text) => { open.says.set(c.id, text); draw(); };
   try {
-    await job(say);
-    await load();
+    await work(say);
   } catch (e) {
     say(e.reason || e.shortMessage || e.message || 'That did not work.');
   }
@@ -186,8 +200,7 @@ async function onCard(c, job) {
 }
 
 const lockMatch = (c, amount) => onCard(c, async (say) => {
-  say('The house sponsor locks the match on BNB Chain. This takes about half a minute…');
-  await job('match', { cause: c.id, amount });
+  await job('match', { cause: c.id, amount }, say);
   open.match.delete(c.id);
   say(`The house sponsor locked ${amount} pZEC.`);
 });
@@ -241,6 +254,7 @@ function draw() {
     ['The match contract', address(round.hatful)],
     ['The match token (pZEC)', address(round.token)],
     ["The giver's pass", round.pass ? address(round.pass) : 'not in this round'],
+    ...(round.agent ? [['Who posts the counts', el('a', { href: `${round.chain.explorer}/nft/${round.agent.list}/${round.agent.id}`, rel: 'noopener', target: '_blank', text: `Agent ${round.agent.id} in BNB Chain's public list of agents` })]] : []),
     ['Zcash blocks counted', `${round.zcash.from} to ${round.zcash.tip}`],
     ['Time to challenge a count', round.rules ? `${round.rules.challengeSeconds} seconds` : ''],
     ["The keeper's own calls", round.mixnet?.on ? 'go through the Nym mixnet' : 'go direct in this round'],
@@ -271,6 +285,24 @@ let door = null;
 async function privately() {
   door ??= await import('./vendor/private.js');
   return door;
+}
+/** Opens the mixnet tunnel while the visitor still reads or types, so the next press does not wait for it. */
+const getReady = (...what) => privately().then(({ warm }) => warm(round, ...what)).catch(() => {});
+// On a computer with a mouse the tunnel opens when somebody looks at the causes, giver or reader. So its
+// opening says nothing about a gift, and the wait is shorter. A phone waits for a press: cover traffic costs data.
+if (matchMedia('(hover: hover) and (pointer: fine)').matches && !navigator.connection?.saveData) {
+  $('#causes').addEventListener('pointermove', () => getReady('page', 'chain'), { once: true });
+}
+
+/**
+ * A moment after the page, the browser of every visitor loads the same files: the mixnet program, the
+ * counter and the proof maker. So no file is asked for at a private moment, and the host of this page
+ * cannot tell a giver from a reader. A browser that saves data loads them when it needs them.
+ */
+async function loadEarly() {
+  if (navigator.connection?.saveData) return;
+  const files = await ask('vendor/files.json');
+  for (const f of files) await fetch(f, { priority: 'low' }).then((r) => r.arrayBuffer());
 }
 
 function drawFlows() {
@@ -405,16 +437,13 @@ async function getPass(p, cause, holder, button) {
   if (!/^0x[0-9a-fA-F]{40}$/.test(holder)) return say('That is not a BNB Chain address.', true);
   button.disabled = true;
   try {
-    const { makePass, wayTo } = await privately();
+    const { makePass } = await privately();
+    getReady('page');
     say('Your computer makes the proof…');
     const { job: proof } = await makePass(round, { cause, secret: p.secret, holder, prover: await loadProver() });
-    // The proof goes out through the mixnet, so this page's own server cannot tie it to your network address.
-    const send = await wayTo(location.origin, say);
-    say('The proof is ready. BNB Chain checks it…');
-    const a = await job('pass', proof, { send, base: location.origin });
-    change(p.secret, { done: { tx: a.tx, holder: a.holder } });
+    const a = await job('pass', proof, say);
     saysOf.set(p.secret, "BNB Chain accepted the proof. It does not know which gift was yours.");
-    await load();
+    change(p.secret, { done: { tx: a.tx, holder: a.holder } });
   } catch (e) {
     say(e.shortMessage || e.message, true);
   }
@@ -443,6 +472,7 @@ function openGive(c) {
     el('label', {}, el('input', { type: 'radio', name: 'size', value: size, checked: i === 0 }), `${size} ZEC`)));
   drawHouse();
   $('#give').showModal();
+  getReady('page', 'chain');
 }
 let sending = false;
 /** The house wallet's button: it follows the news, also while the sheet is open. */
@@ -460,11 +490,9 @@ $('#give-house').addEventListener('click', async () => {
   sending = true;
   drawHouse();
   out.className = 'result';
-  out.textContent = 'The house wallet builds a hidden payment…';
   try {
-    const a = await sendGift(giving, (note) => job('gift', { cause: giving.id, size: pickedSize(), note }));
+    const a = await sendGift(giving, (note) => job('gift', { cause: giving.id, size: pickedSize(), note }, (text) => { out.textContent = text; }));
     out.textContent = `Sent. Payment number ${a.txid}. It is counted after the next Zcash block, in about a minute.`;
-    await load();
   } catch (err) {
     out.className = 'result bad';
     out.textContent = err.message;
@@ -484,7 +512,6 @@ $('#give-noir').addEventListener('click', async (e) => {
     out.textContent = 'Your wallet asks you to approve the gift.';
     const txid = await sendGift(giving, (note) => payHidden({ to: giving.address, amount: pickedSize(), note, network: round.zcash.network === 'main' ? 'mainnet' : 'testnet' }));
     out.textContent = `Sent from your wallet. Payment number ${txid}. It is counted after the next Zcash block, in about a minute.`;
-    await load();
   } catch (err) {
     out.className = 'result bad';
     out.textContent = err.message || 'The wallet did not send the gift.';
@@ -517,14 +544,13 @@ $('#payout').addEventListener('submit', async (e) => {
   out.className = 'result';
   try {
     if (!/^0x[0-9a-fA-F]{40}$/.test(to)) throw new Error('That is not a BNB Chain address.');
+    getReady('page');
     const text = await (await privately()).payoutText(round, cause, to, (t) => { out.textContent = t; });
     out.textContent = 'Your wallet asks you to sign one line of text.';
     const { signText } = await import('./vendor/wallet.js');
     const { signature } = await signText(text, round.zcash.network === 'main' ? 'mainnet' : 'testnet');
-    out.textContent = 'BNB Chain checks the signature…';
-    const a = await job('payout', { cause, to, signature });
+    const a = await job('payout', { cause, to, signature }, (t) => { out.textContent = t; });
     out.textContent = `BNB Chain accepted the signature of the Zcash wallet. The match now goes to ${a.payout}.`;
-    await load();
   } catch (err) {
     out.className = 'result bad';
     out.textContent = err.message || 'The wallet did not sign.';
@@ -543,6 +569,7 @@ async function load() {
 }
 
 load();
+setTimeout(() => loadEarly().catch(() => {}), 3000);
 // The page asks for news while someone looks at it. When nobody touches it for three minutes, it asks less often.
 let lastLoad = Date.now();
 let lastTouch = Date.now();

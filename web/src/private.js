@@ -1,44 +1,47 @@
-// The page's private door. Three questions tie a person to a hidden gift, just by asking:
+// The page's private door. What a visitor does can tie a person to a hidden gift, just by asking:
 //   - "is my gift counted?"               (asks BNB Chain about one payment)
 //   - "is this payment really on Zcash?"  (asks an independent light server for its block)
 //   - "give me my giver's pass"           (sends a proof and an address)
-// So these questions go out through the Nym mixnet, or not at all. The browser's own rules for
-// this page (server/headers.mjs) block every direct way out.
+//   - "drop a gift", "lock a match", "move my payout"  (jobs for the keeper)
+// So all of it goes out through the Nym mixnet, or not at all. The browser's own rules for this
+// page (server/headers.mjs) block every way out to another address.
 // `npm run build:web` packs this file into web/vendor/private.js.
 import { Contract, FetchRequest, JsonRpcProvider, sha256, toUtf8Bytes } from 'ethers';
 import { Book, LightServer, PageBlocks, confirm, loadCounter } from '../../count/zcash.mjs';
 import { openers } from './openers.js';
+import { openTunnel } from './tunnel.js';
 import { giftLeaf, merkleProof } from '../../count/gifts.mjs';
 import { marksOf, newPass, provePass } from '../../count/passes.mjs';
 import { abi } from '../../artifacts/contracts/Hatful.sol/Hatful.json';
 
-export { newPass };
+export { newPass, openTunnel };
 
 /** Every question of the page: where it went, by which way, how long it took, how much came back. */
 export const asked = [];
 
-let tunnel = null;
-/** Opens the mixnet tunnel once. When it cannot open, nothing is asked. */
-export function openTunnel(say = () => {}) {
-  tunnel ??= (async () => {
-    say('Loading the mixnet program…');
-    const mix = await import('@nymproject/mix-fetch');
-    say('Opening a tunnel through the Nym mixnet. The first answer takes up to 30 seconds…');
-    const t0 = performance.now();
-    await mix.setupMixTunnel();
-    return { fetch: noted(mix.mixFetch, true), ms: Math.round(performance.now() - t0) };
-  })();
-  tunnel.catch(() => { tunnel = null; });
-  return tunnel;
+/**
+ * Opens the tunnel at the first sign of interest, and a first connection to each server in it. Both
+ * take some seconds, so they begin before the visitor presses the button that needs them.
+ */
+export async function warm(round, ...what) {
+  const first = {
+    page: [location.origin, async () => (await wayTo(location.origin))(`${location.origin}/api/job/none`)],
+    chain: [round.chain.rpc, async () => (await chain(round)).runner.provider.getBlockNumber()],
+    zcash: [round.zcash.lightServer, async () => new LightServer({ url: round.zcash.lightServer, fetch: await wayTo(round.zcash.lightServer) }).tip()],
+  };
+  await Promise.allSettled(what.map((w) => first[w]).filter(([url]) => url && !isHere(url)).map(([, ask]) => ask()));
 }
 
 /** True for an address on the visitor's own computer. Nobody can listen on the way there. */
 const isHere = (url) => ['localhost', '127.0.0.1'].includes(new URL(url).hostname);
 const direct = noted((...a) => fetch(...a), false);
+const throughMixnet = noted(async (url, init) => (await openTunnel()).send(url, init), true);
 
 /** The way to one address: through the mixnet, or not at all. Only this computer itself is asked directly. */
 export async function wayTo(url, say) {
-  return isHere(url) ? direct : (await openTunnel(say)).fetch;
+  if (isHere(url)) return direct;
+  await openTunnel(say);
+  return throughMixnet;
 }
 
 function noted(send, mixnet) {
@@ -90,11 +93,9 @@ export async function payoutText(round, causeId, to, say) {
  */
 export async function countRound(round, { say = () => {}, step = () => {} } = {}) {
   const causes = round.causes.map(({ id, key, name }) => ({ id, key, name }));
-  // The tunnel, and the first answer of each host inside it, take some seconds. So both begin now.
-  chain(round).then((hat) => hat.runner.provider.getBlockNumber()).catch(() => {});
-  wayTo(round.zcash.lightServer).then((send) => new LightServer({ url: round.zcash.lightServer, fetch: send }).tip()).catch(() => {});
+  warm(round, 'chain', 'zcash');
   say('Reading every Zcash block of this round…');
-  const wasm = await fetch('vendor/counter.wasm').then((r) => r.arrayBuffer());
+  const wasm = await fetch(new URL('./counter.wasm', import.meta.url)).then((r) => r.arrayBuffer());
   const t0 = performance.now();
   const opener = await openers(wasm, causes.map((c) => c.key));
   const book = new Book({ counter: await loadCounter(wasm), server: new PageBlocks(), causes, from: round.zcash.from, step: 250, opener });
@@ -103,8 +104,7 @@ export async function countRound(round, { say = () => {}, step = () => {} } = {}
   const gifts = book.notes.filter((n) => n.gift);
   step({ from: round.zcash.from, at: round.zcash.tip, to: round.zcash.tip, notes: book.notes, done: true });
 
-  say('Opening a tunnel through the Nym mixnet, so nobody sees who asks. The first answer takes up to 30 seconds…');
-  const hat = await chain(round);
+  const hat = await chain(round, say);
   say('Asking BNB Chain through the mixnet what it has accepted…');
   const board = await hat.board();
   if (Number(board.openHeight) !== round.zcash.from) throw new Error(`BNB Chain says that this round begins at block ${board.openHeight}, and the page says ${round.zcash.from}.`);
@@ -121,7 +121,7 @@ export async function countRound(round, { say = () => {}, step = () => {} } = {}
 
   say('Asking an independent Zcash server for each payment…');
   const server = new LightServer({ url: round.zcash.lightServer, fetch: await wayTo(round.zcash.lightServer, say) });
-  const missing = await confirm({ counter: await loadCounter(wasm), server, causes, gifts, say: (n) => say(`Asking an independent Zcash server for each payment… ${n}`) });
+  const missing = await confirm({ counter: await loadCounter(wasm), server, causes, gifts, atOnce: 40, say: (n) => say(`Asking an independent Zcash server for each payment… ${n}`) });
   return { ...book.read, readMs, from: round.zcash.from, to: book.next - 1, gifts: gifts.length, causes: same, missing };
 }
 
@@ -132,7 +132,7 @@ export async function countRound(round, { say = () => {}, step = () => {} } = {}
 export async function makePass(round, { cause, secret, holder, prover }) {
   const marks = marksOf(cause.seen.list.filter((g) => g.height <= cause.chain.lastHeight));
   const p = await provePass({
-    prover, files: { wasm: 'pass/semaphore-16.wasm', zkey: 'pass/semaphore-16.zkey' },
+    prover, files: { wasm: new URL('../pass/semaphore-16.wasm', import.meta.url).href, zkey: new URL('../pass/semaphore-16.zkey', import.meta.url).href },
     secret, marks, chainId: round.chain.chainId, round: round.hatful, causeId: cause.id, holder,
   });
   return { crowd: marks.length, job: { ...p, root: String(p.root), mark: String(p.mark) } };

@@ -11,8 +11,13 @@ import dc from 'node:diagnostics_channel';
 import fs from 'node:fs';
 import path from 'node:path';
 import { FetchRequest } from 'ethers';
+import { KEEPER } from '../count/tunnel.mjs';
 
-const LOCAL = new Set(['127.0.0.1', '::1', 'localhost']);
+/**
+ * True for an address that no call can leave the house with: this computer itself, or a private
+ * address (RFC 1918), like the one of a Linux machine that runs inside Windows.
+ */
+export const isNear = (host) => ['::1', 'localhost'].includes(host) || /^(127|10|192\.168|172\.(1[6-9]|2\d|3[01]))(\.\d{1,3})+$/.test(host);
 const KEEP_TIMES = 400; // the newest times of each kind of call
 
 /** What a call does, in the words of its own protocol: the methods of a chain call, or the path. */
@@ -34,7 +39,11 @@ export class Flows {
     const kept = file && fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : null;
     this.file = file;
     this.data = kept?.about === about ? kept : { about, since: new Date().toISOString(), starts: [], around: [], flows: {} };
+    this.data.around = this.data.around.filter((host) => !isNear(host));
   }
+
+  /** Writes down each host that a call reached around the mixnet. A new start does not wipe the list. */
+  sawAround(hosts) { this.data.around = [...new Set([...this.data.around, ...hosts])]; }
 
   note(url, kinds, ms, bytes, ok) {
     const { host } = new URL(url);
@@ -79,7 +88,7 @@ export async function startMixnet({ flows = new Flows(), timeout = 60000 } = {})
 
   const mix = await import('@nymproject/mix-fetch');
   const t0 = performance.now();
-  await mix.setupMixTunnel();
+  await mix.setupMixTunnel(KEEPER);
   const setupMs = Math.round(performance.now() - t0);
   phase = 'app';
   flows.data.starts.push({ at: new Date().toISOString(), tunnelReadyMs: setupMs });
@@ -115,10 +124,10 @@ export async function startMixnet({ flows = new Flows(), timeout = 60000 } = {})
     tunnelHosts,
     /** Name the phase of the work that follows: 'app', 'baseline' (direct on purpose) or 'control'. */
     setPhase: (name) => { phase = name; },
-    /** Connections that went around the tunnel while the app did its work. Local addresses never leave this computer. */
+    /** Connections that went around the tunnel while the app did its work. */
     bypasses: () => {
       const allowed = new Set(tunnelHosts());
-      return connections.filter((c) => c.phase === 'app' && !allowed.has(c.host) && !LOCAL.has(c.host));
+      return connections.filter((c) => c.phase === 'app' && !allowed.has(c.host) && !isNear(c.host));
     },
     stop: async () => {
       dc.unsubscribe('net.client.socket', onSocket);

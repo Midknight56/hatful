@@ -27,5 +27,11 @@
       "wallet": "cause3",
       "payout": "0x8c4330cf3b3457f08C4D7eE93F6D2E6Da54DeE75"
     }
-  ]
+  ],
+  "agent": {
+    "list": "0x8004A818BFB912233c491871b3d84c89A494BD9e",
+    "id": 3450,
+    "page": "https://hatful.pages.dev",
+    "tx": "0x3191fff577f4a4ea000ddbe131a5c576518d8b0b5ad75f09c889e07a5952fbcc"
+  }
 }

@@ -39,61 +39,90 @@ if (process.argv[2] === '--visitor') await visitor(process.argv[3], JSON.parse(p
 else await report(process.argv[2] || 'bscTestnet', process.argv[3]);
 
 // ---- the visitor's browser. It runs in its own process and prints one line of JSON. ----
-async function visitor(address, { rpc, board, lightServer }) {
+async function visitor(address, { rpc, board, tip }) {
   const { openBrowser } = await import('../e2e/world.mjs');
   const netLog = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'hatful-')), 'net.json');
   const browser = await openBrowser([`--log-net-log=${netLog}`]);
   const page = await browser.newPage();
   await page.goto(address);
   await page.locator('#causes article').first().waitFor({ timeout: 30000 });
-  // What a visitor does: the page counts the round again. It asks BNB Chain and an independent Zcash server.
+  // Every visitor's browser loads the same files a moment after the page. From then on no file may be asked for.
+  const loaded = () => performance.getEntriesByType('resource').some((e) => e.name.endsWith('.zkey') && e.responseEnd);
+  await page.waitForFunction(loaded, null, { timeout: 60000 });
+  const quietFrom = Date.now();
+  // What a visitor does: open the sheet to give, ask about one gift, and count the round again.
+  const press = (name) => page.getByRole('button', { name, exact: true }).first().click();
+  await press('Give');
+  await press('Close');
+  const t0 = Date.now();
+  await press('Ask BNB Chain');
+  await page.waitForFunction(() => /says:|Not in|Not asked/.test(document.querySelector('.check')?.textContent), null, { timeout: 100000 });
+  const firstAnswerMs = Date.now() - t0;
   await page.locator('#again-go').click();
   await page.waitForFunction(() => /^Done|stopped|does not fit/.test(document.querySelector('#again-say').textContent), null, { timeout: 100000 });
-  const out = await page.evaluate(async ({ echo, rpc, board, runs }) => {
-    const door = await import('/vendor/private.js');
-    const { fetch: send, ms: tunnelReadyMs } = await door.openTunnel();
+  const quietTo = Date.now();
+  const out = await page.evaluate(async ({ echo, rpc, board, tip, runs }) => {
+    const door = await import(performance.getEntriesByType('resource').map((e) => e.name).find((n) => n.endsWith('/private.js')));
     const said = document.querySelector('#again-say').textContent;
     const asked = door.asked.map(({ host, mixnet, ms, bytes }) => ({ host, mixnet, ms, bytes }));
+    const { ms: tunnelReadyMs } = await door.openTunnel();
+    const send = await door.wayTo(echo);
     const seen = (await (await send(echo)).text()).trim();
-    const times = [];
-    for (let i = 0; i < runs; i++) {
-      const t = performance.now();
-      await send(rpc, { method: 'POST', headers: { 'content-type': 'application/json' }, body: board });
-      times.push(Math.round(performance.now() - t));
-    }
+    const job = [location.origin + '/api/job/none', {}];
+    const timesOf = async (by, [url, init]) => {
+      const list = [];
+      for (let i = 0; i < runs; i++) {
+        const t = performance.now();
+        await (await by(url, init)).arrayBuffer();
+        list.push(Math.round(performance.now() - t));
+      }
+      return list;
+    };
+    const times = { board: await timesOf(send, board), tip: await timesOf(send, [tip[0], { ...tip[1], body: new Uint8Array(tip[1].body) }]), job: await timesOf(send, job) };
+    const direct = { job: await timesOf((...a) => fetch(...a), job) };
     // The control: a direct call from the page. The browser must refuse it.
     const refusedBy = await new Promise((done) => {
       addEventListener('securitypolicyviolation', (e) => done(e.effectiveDirective), { once: true });
       fetch(echo).then(() => done(null), () => {});
       setTimeout(() => done('nothing'), 4000);
     });
-    return { said, tunnelReadyMs, asked, seen, times, refusedBy };
-  }, { echo: ECHO, rpc, board, runs: RUNS });
-  // The same question without the mixnet, from an empty page that has no such rules.
+    return { said, tunnelReadyMs, asked, seen, times, direct, refusedBy };
+  }, { echo: ECHO, board, tip, runs: RUNS });
+  // The same questions without the mixnet, from an empty page that has no such rules.
   const bare = await browser.newContext().then((c) => c.newPage());
-  out.direct = await bare.evaluate(async ({ rpc, board, runs }) => {
-    const times = [];
-    for (let i = 0; i < runs; i++) {
-      const t = performance.now();
-      await fetch(rpc, { method: 'POST', headers: { 'content-type': 'application/json' }, body: board }).then((r) => r.text());
-      times.push(Math.round(performance.now() - t));
-    }
-    return times;
-  }, { rpc, board, runs: RUNS }).catch(() => []);
-  const [own, chainHost, zcashHost] = [address, rpc, lightServer].map((u) => new URL(u).host);
+  for (const [name, question] of Object.entries({ board, tip })) {
+    out.direct[name] = await bare.evaluate(async ({ question: [url, init], runs }) => {
+      const times = [];
+      for (let i = 0; i < runs; i++) {
+        const t = performance.now();
+        await fetch(url, { ...init, body: typeof init.body === 'string' ? init.body : new Uint8Array(init.body) }).then((r) => r.arrayBuffer());
+        times.push(Math.round(performance.now() - t));
+      }
+      return times;
+    }, { question, runs: RUNS }).catch(() => []);
+  }
+  const own = new URL(address).host;
   await browser.close();
   // The browser's own log: every host that it opened a connection to while it was on our page.
   const log = JSON.parse(fs.readFileSync(netLog, 'utf8'));
-  const start = log.constants.logEventTypes.URL_REQUEST_START_JOB;
-  const [hosts, gateways, emptyPage] = [{}, {}, {}];
+  const { URL_REQUEST_START_JOB: START, HTTP_TRANSACTION_SEND_REQUEST: SENT } = log.constants.logEventTypes;
+  const wentOut = new Set(log.events.filter((e) => e.type === SENT).map((e) => e.source.id)); // the others came from the browser's own store
+  const [hosts, gateways, emptyPage, ownNews, ownFiles] = [{}, {}, {}, {}, []];
   for (const e of log.events) {
-    if (e.type !== start || !/^(https?|wss?):/.test(e.params?.url ?? '')) continue;
-    const { host, protocol } = new URL(e.params.url);
+    if (e.type !== START || !/^(https?|wss?):/.test(e.params?.url ?? '')) continue;
+    const { host, protocol, pathname } = new URL(e.params.url);
+    if (protocol !== 'wss:' && !wentOut.has(e.source.id)) continue;
     const list = String(e.params.initiator).startsWith('null') ? emptyPage : protocol === 'wss:' ? gateways : hosts;
     list[host] = (list[host] ?? 0) + 1;
+    // What our own host could see while the visitor did private things.
+    const at = Number(e.time) + Number(log.constants.timeTickOffset);
+    if (host !== own || at < quietFrom || at > quietTo) continue;
+    const kind = /^\/api\/round$/.test(pathname) ? 'the news' : /^\/zcash\//.test(pathname) ? 'the public block list and the payments in the count' : null;
+    if (kind) ownNews[kind] = (ownNews[kind] ?? 0) + 1;
+    else ownFiles.push(pathname);
   }
   fs.rmSync(path.dirname(netLog), { recursive: true });
-  console.log(JSON.stringify({ ...out, own, chainHost, zcashHost, hosts, gateways, emptyPage }));
+  console.log(JSON.stringify({ ...out, firstAnswerMs, own, hosts, gateways, emptyPage, ownNews, ownFiles }));
 }
 
 async function report(net, address) {
@@ -108,7 +137,10 @@ async function report(net, address) {
   setTimeout(() => { console.error('gave up after 5 minutes'); process.exit(2); }, 300000).unref();
 
   // The visitor's part runs beside this one.
-  const tell = JSON.stringify({ rpc: cfg.rpc, lightServer, board: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'eth_call', params: [board, 'latest'] }) });
+  const asJson = (body) => ({ method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+  let tipQuestion; // the light server's own form of "how high is the chain", as our counter asks it
+  await new LightServer({ url: lightServer, fetch: async (url, { method, headers, body }) => { tipQuestion = [url, { method, headers, body: [...body] }]; throw new Error('only written down'); } }).tip().catch(() => {});
+  const tell = JSON.stringify({ rpc: cfg.rpc, tip: tipQuestion, board: [cfg.rpc, asJson({ jsonrpc: '2.0', id: 1, method: 'eth_call', params: [board, 'latest'] })] });
   const visitorPart = new Promise((done, fail) => {
     const kid = spawn(process.execPath, [process.argv[1], '--visitor', address, tell], { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
     let [text, trouble] = ['', ''];
@@ -183,9 +215,11 @@ async function report(net, address) {
       flows: Object.values(life.flows).map((f) => ({ host: f.host, kind: f.kind, calls: f.calls, failed: f.failed, bytes: f.bytes, medianMs: median(f.ms) })),
     },
     visitor: {
-      said: seenBy.said, tunnelReadyMs: seenBy.tunnelReadyMs, asked: seenBy.asked, refusedBy: seenBy.refusedBy,
+      said: seenBy.said, tunnelReadyMs: seenBy.tunnelReadyMs, firstAnswerMs: seenBy.firstAnswerMs, asked: seenBy.asked, refusedBy: seenBy.refusedBy,
       hosts: seenBy.hosts, gateways: seenBy.gateways, emptyPage: seenBy.emptyPage, reachedDirect: others.filter((h) => !BROWSERS_OWN[h]),
-      echo: { mixnet: seenBy.seen, differs: seenBy.seen !== real }, board: { mixnet: seenBy.times, direct: seenBy.direct },
+      ownNews: seenBy.ownNews, ownFiles: seenBy.ownFiles, echo: { mixnet: seenBy.seen, differs: seenBy.seen !== real },
+      flows: [['BNB Chain: read the round contract', 'board'], ['Zcash: ask for the newest block', 'tip'], ['The page: ask for the answer to a job', 'job']]
+        .map(([what, key]) => ({ what, mixnet: seenBy.times[key], direct: seenBy.direct[key] })),
     },
     houseWallet: link,
   };
@@ -196,7 +230,8 @@ async function report(net, address) {
     'An echo service sees another address for the visitor': data.visitor.echo.differs,
     "The browser refuses a direct call from the page": seenBy.refusedBy === 'connect-src',
     'The page reached no other host directly, by the browser\'s own network log': data.visitor.reachedDirect.length === 0
-      && Object.keys(seenBy.emptyPage).every((h) => h === new URL(cfg.rpc).host),
+      && Object.keys(seenBy.emptyPage).every((h) => [cfg.rpc, lightServer].some((url) => new URL(url).host === h)),
+    'While the visitor did private things, the page asked its own host for no file': seenBy.ownFiles.length === 0,
     ...(link ? { 'The house wallet reaches Zcash through the mixnet, and not at all without it': link.addressDiffers === 'yes' && link.failsClosedWithoutProxy === 'yes' } : {}),
   };
   const good = Object.values(data.checks).every(Boolean);
@@ -249,9 +284,9 @@ function inWords(d, cfg, lightServer, good) {
       ['Keeper', 'Bring the news to the public page, take its jobs', code(own), 'mixnet', 'Where the keeper runs'],
       ["Visitor's browser", 'Is my gift counted? What has BNB Chain accepted?', code(chainHost), 'mixnet', 'That this person asks about this gift'],
       ["Visitor's browser", 'Is this payment really on Zcash?', code(zcashHost), 'mixnet', 'The same, on the Zcash side'],
-      ["Visitor's browser", "Send the proof for a giver's pass", code(own), 'mixnet', 'Which network address belongs to the new pass'],
+      ["Visitor's browser", 'Drop a practice gift, lock a match, move a payout, send the proof for a pass', code(own), 'mixnet', 'Which network address is behind this gift, this match or this pass'],
       ['House wallet', 'Read blocks and send practice gifts', code(d.houseWallet?.lightServer ?? 'its Zcash server'), 'mixnet', 'Which network address sent a gift'],
-      ["Visitor's browser", 'Load the page, its news and the public block list', code(own), '**direct**', 'Only that somebody opened the page. See part 6'],
+      ["Visitor's browser", 'Load the page and its files, its news and the public block list', code(own), '**direct**', 'Only that somebody opened the page. See part 6'],
       ['Keeper and browser', "The tunnel's own two connections", '`validator.nymtech.net` and an entry gateway', '**direct**', 'Only that somebody uses Nym. See part 6'],
     ]),
     ...(life ? [
@@ -290,7 +325,11 @@ function inWords(d, cfg, lightServer, good) {
       [code(zcashHost), d.visitor.hosts[zcashHost] ?? 0],
       ['Control: one direct call from the page, on purpose', d.visitor.refusedBy === 'connect-src' ? 'refused by the browser' : 'NOT refused'],
     ]),
-    `In the same visit the page asked ${ways.length} private ${ways.length === 1 ? 'question' : 'questions'} through the mixnet (${[...new Set(ways.map((q) => code(q.host)))].join(', ')}). It counted the whole round again. The direct comparison in part 5 came from an empty page, so it is not in this list.`,
+    `In the same visit the page asked ${ways.length} private ${ways.length === 1 ? 'question' : 'questions'} through the mixnet (${[...new Set(ways.map((q) => code(q.host)))].join(', ')}). It opened the sheet to give, asked about one gift, and counted the whole round again. The direct comparison in part 5 came from an empty page, so it is not in this list.`,
+    '',
+    '**This check found a side door, and we shut it.** On 25 Dec 2026 the log showed 2 direct calls to `a.nel.cloudflare.com`. Cloudflare adds a line to every answer of a page it hosts. The line asks the browser to report each call that fails. No line of our code made those calls, and the rules of the page cannot stop them. Now every answer of the page carries its own line that switches the reports off, Cloudflare leaves that line alone, and a test checks it (`e2e/public.mjs`).',
+    '',
+    `**Our own host learns nothing from the timing of files.** The browser of every visitor loads the same files a moment after the page: the mixnet program, the counter and the proof maker. While this visitor did the private things, the page asked its own host for ${Object.entries(d.visitor.ownNews).map(([k, c]) => `${k} (${c} times)`).join(' and ')}, and for ${d.visitor.ownFiles.length ? d.visitor.ownFiles.length + ' files. That must be 0' : 'no file'}. After a job the page waits for its next usual look at the news, so a direct question never follows a private one in the same second.`,
     '',
     ...(d.houseWallet ? [
       "**The house wallet fails closed.** It is a wallet server in its own right, so it goes through Nym's SOCKS proxy client. With a proxy address where nothing listens, it does not start to talk directly: " + (d.houseWallet.failsClosedWithoutProxy === 'yes' ? 'it stops.' : 'IT DID.') + ` Checked on ${d.houseWallet.date} with \`scripts/zcash/nym-proxy-check.sh\`.`,
@@ -301,19 +340,29 @@ function inWords(d, cfg, lightServer, good) {
     `The middle of ${d.runs} runs, in the same minute, from the same computer.`,
     ...table(['Flow', 'Mixnet', 'Direct'], [
       ...d.keeper.flows.map((f) => [`Keeper. ${f.what}`, `${n(median(f.mixnet))} ms`, `${n(median(f.direct))} ms`]),
-      ["Visitor's browser. BNB Chain: read the round contract", `${n(median(d.visitor.board.mixnet))} ms`, d.visitor.board.direct.length ? `${n(median(d.visitor.board.direct))} ms` : 'not measured'],
+      ...d.visitor.flows.map((f) => [`Visitor's browser. ${f.what}`, `${n(median(f.mixnet))} ms`, f.direct.length ? `${n(median(f.direct))} ms` : 'not measured']),
       ...(d.houseWallet ? [['House wallet. Zcash: ask for the newest block (with its start)', `${n(d.houseWallet.throughMixnetMs)} ms`, `${n(d.houseWallet.directMs)} ms`]] : []),
     ]),
     `The tunnel opens once for each start: ${n(d.keeper.tunnelReadyMs)} ms for the keeper, ${n(d.visitor.tunnelReadyMs)} ms in the browser.`,
     '',
-    `Nobody waits for the keeper: it counts beside a Zcash chain that makes a block about every 25 seconds. A visitor waits for the tunnel and for the first answer (${sec(ways[0]?.ms ?? 0)} here, because the connection opens inside the mixnet too). After that an answer takes about ${sec(median(d.visitor.board.mixnet))}.`,
+    `Nobody waits for the keeper: it counts beside a Zcash chain that makes a block about every 25 seconds. A visitor's first private answer came ${sec(d.visitor.firstAnswerMs)} after the press, because the tunnel and the connection inside it open first. The page begins with both when the sheet to give opens, so most of that time passes while the visitor reads. After that an answer takes about ${sec(median(d.visitor.flows[0].mixnet))}.`,
+    '',
+    '**The name of a server is looked up inside the tunnel too.** The library asks Quad9 first, and Quad9 refused 3 of 4 questions that came out of the mixnet. That cost up to 8 seconds each time. With Cloudflare\'s resolver first, a new name took 2.6 to 3.7 seconds, and not 10.5 to 12.1 (three runs each, 25 Dec 2026).',
+    '',
+    '**Cover traffic is a choice, and we made it twice.** An open tunnel sends messages with nothing in them, so nobody can see when a real one goes out. We measured four settings at the same time, on 25 Dec 2026:',
+    ...table(['Setting', 'Data a minute with no question', 'Middle time of an answer', 'Used by'], [
+      ['All cover traffic', '13.7 MB', '674 ms', "**the visitor's browser**. A visitor asks at a moment of their own, and that moment must stay hidden. The page closes the tunnel after two quiet minutes"],
+      ['Without the steady stream', '1.3 MB', '593 ms', '**the keeper** and the house wallet. They ask by the clock, day and night, so their moments say nothing'],
+      ['Without the loop messages', '9.1 MB', '723 ms', 'nobody'],
+      ['No cover traffic', '0.02 MB', '569 ms', 'nobody'],
+    ]),
     '',
     '## 6. What stays outside the mixnet, and why',
     ...table(['Flow', 'Why it is direct'], [
       ["The tunnel's own connections", 'The client must reach the mixnet first. The gateway sees who connects, not what is asked or where it goes.'],
-      ['The page, its news and the public block list', `Every visitor loads the same files, and the list holds every block of the round. So loading it says nothing about any gift. It is also the one big load: ${blocks ? `${sec(median(blocks.mixnet))} for 20 blocks through the mixnet, ${sec(median(blocks.direct))} direct (part 5), and a round has thousands of blocks` : 'a round has thousands of blocks'}.`],
+      ['The page, its files, its news and the public block list', `Every visitor loads the same files at the same point, and the list holds every block of the round. So loading it says nothing about any gift. It is also the one big load: ${blocks ? `${sec(median(blocks.mixnet))} for 20 blocks through the mixnet, ${sec(median(blocks.direct))} direct (part 5), and a round has thousands of blocks` : 'a round has thousands of blocks'}.`],
       ["The giver's own wallet", 'NoirWallet or any other Zcash wallet sends the gift by itself. Our page never sees that traffic, so it cannot route it. A giver can send it through NymVPN or Tor.'],
-      ['The house wallet server on 127.0.0.1', 'It never leaves this computer.'],
+      ["The house wallet server on the keeper's own computer", 'The call never leaves that computer.'],
       ['The comparison in parts 3 and 5, and the controls in part 4', 'Direct on purpose, after the work, to compare.'],
     ]),
     '## 7. Limits of these checks',

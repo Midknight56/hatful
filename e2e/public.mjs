@@ -6,6 +6,7 @@ import { randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { root } from '../server/config.mjs';
+import { CARD } from '../server/agent.mjs';
 import { OUT, asker, chainFor, check, errorsOf, play, sameText, start, stop, until } from './world.mjs';
 import { real } from './light-server.mjs';
 
@@ -99,17 +100,34 @@ play(async (browser) => {
     if (!body.same || body.causes || !body.updatedAt) throw new Error(JSON.stringify(body).slice(0, 200));
   });
 
+  await check('no answer of the page asks the browser to send reports to anybody', async () => {
+    const { from } = (await api('/api/round')).body.zcash;
+    for (const p of ['/', '/app.js', '/vendor/none.js', '/api/round', '/api/nothing', `/zcash/blocks/${from}/${from + 1}`]) {
+      const { headers } = await fetch(BASE + p);
+      if (JSON.parse(headers.get('nel') ?? '{}').max_age !== 0 || JSON.parse(headers.get('report-to') ?? '{}').endpoints?.length !== 0) throw new Error(`${p}: ${headers.get('nel')} ${headers.get('report-to')}`);
+    }
+  });
+
+  await check("the keeper's card is there for BNB Chain's public list of agents, and it names the right entry", async () => {
+    const card = await (await fetch(BASE + CARD)).json();
+    const { chainId, agent } = JSON.parse(fs.readFileSync(root('deployments/bscTestnet.json'), 'utf8'));
+    if (JSON.stringify(card.registrations) !== JSON.stringify([{ agentId: agent.id, agentRegistry: `eip155:${chainId}:${agent.list}` }])) throw new Error(JSON.stringify(card));
+    for (const link of [card.image, ...card.services.map((s) => s.endpoint)]) {
+      if (!link.startsWith(agent.page + '/') || !(await fetch(BASE + new URL(link).pathname)).ok) throw new Error('a link of the card leads nowhere: ' + link);
+    }
+  });
+
   console.log('\nThe bad paths');
   await check('an invented proof gets no pass, and the visitor hears why', async () => {
     const a = await job('pass', { causeId: 1, holder: '0x00000000000000000000000000000000000000B3', depth: 16, root: '7', mark: '5', points: Array(8).fill('1') });
     if (a.ok !== false) throw new Error(JSON.stringify(a));
     sameText(a.answer.error, 'BNB Chain refused it');
   });
-  await check('one visitor gets three practice gifts a day, and then a plain no', async () => {
-    for (let i = 0; i < 2; i++) if (!(await job('gift', { cause: 2, size: '0.0005' })).ok) throw new Error('gift refused');
-    const a = await api('/api/gift', { cause: 2, size: '0.0005' });
-    if (a.status !== 429) throw new Error('status ' + a.status);
-    sameText(a.body.error, 'One visitor gets 3 of these a day.');
+  await check('one address gets ten payout jobs a day, and then a plain no', async () => {
+    const asks = await Promise.all(Array.from({ length: 11 }, () => api('/api/payout', { cause: 1, to: 'nobody', signature: '' })));
+    const no = asks.filter((a) => a.status !== 200);
+    if (no.length !== 1 || no[0].status !== 429) throw new Error(JSON.stringify(asks.map((a) => a.status)));
+    sameText(no[0].body.error, 'One address gets 10 of these a day.');
   });
   await check('another website cannot send jobs in the name of its visitors', async () => {
     const r = await fetch(BASE + '/api/match', { method: 'POST', headers: { origin: 'https://example.com' }, body: JSON.stringify({ cause: 1, amount: '0.005' }) });
