@@ -1,14 +1,14 @@
 {
   "what": "The same counts from two programs: our counter (counter/) and zecd, the open source Zcash wallet server of Valar Group (github.com/valargroup/zecd). Other people wrote zecd. Both open the sealed notes with the Zcash project's own library (orchard). Everything else is separate: how they read blocks, how they keep the books, how they add up.",
-  "made": "2026-12-25T19:14:45.636Z",
+  "made": "2026-12-27T17:13:43.340Z",
   "round": "0x9c97B57Ff4d72cd38A49a52D2D89096b1E09BD5C",
   "network": "BNB Smart Chain Testnet",
   "blocks": [
     4783991,
-    4784082
+    4790712
   ],
-  "compared": 7,
-  "same": 7,
+  "compared": 21,
+  "same": 21,
   "different": 0,
   "rows": [
     {
@@ -41,7 +41,7 @@
     },
     {
       "cause": "Books for a school",
-      "height": 4784082,
+      "height": 4790712,
       "ours": {
         "gifts": 1,
         "zec": "0.001"
@@ -96,8 +96,204 @@
       "same": true
     },
     {
+      "cause": "A well for a village",
+      "height": 4784083,
+      "ours": {
+        "gifts": 2,
+        "zec": "0.001"
+      },
+      "theirs": {
+        "gifts": 2,
+        "zec": "0.001"
+      },
+      "sameFingerprint": true,
+      "same": true
+    },
+    {
+      "cause": "A well for a village",
+      "height": 4784164,
+      "ours": {
+        "gifts": 2,
+        "zec": "0.001"
+      },
+      "theirs": {
+        "gifts": 2,
+        "zec": "0.001"
+      },
+      "sameFingerprint": true,
+      "same": true
+    },
+    {
+      "cause": "A well for a village",
+      "height": 4784165,
+      "ours": {
+        "gifts": 3,
+        "zec": "0.0015"
+      },
+      "theirs": {
+        "gifts": 3,
+        "zec": "0.0015"
+      },
+      "sameFingerprint": true,
+      "same": true
+    },
+    {
+      "cause": "A well for a village",
+      "height": 4784209,
+      "ours": {
+        "gifts": 3,
+        "zec": "0.0015"
+      },
+      "theirs": {
+        "gifts": 3,
+        "zec": "0.0015"
+      },
+      "sameFingerprint": true,
+      "same": true
+    },
+    {
+      "cause": "A well for a village",
+      "height": 4784210,
+      "ours": {
+        "gifts": 4,
+        "zec": "0.002"
+      },
+      "theirs": {
+        "gifts": 4,
+        "zec": "0.002"
+      },
+      "sameFingerprint": true,
+      "same": true
+    },
+    {
+      "cause": "A well for a village",
+      "height": 4784414,
+      "ours": {
+        "gifts": 4,
+        "zec": "0.002"
+      },
+      "theirs": {
+        "gifts": 4,
+        "zec": "0.002"
+      },
+      "sameFingerprint": true,
+      "same": true
+    },
+    {
+      "cause": "A well for a village",
+      "height": 4784415,
+      "ours": {
+        "gifts": 5,
+        "zec": "0.0025"
+      },
+      "theirs": {
+        "gifts": 5,
+        "zec": "0.0025"
+      },
+      "sameFingerprint": true,
+      "same": true
+    },
+    {
+      "cause": "A well for a village",
+      "height": 4784468,
+      "ours": {
+        "gifts": 5,
+        "zec": "0.0025"
+      },
+      "theirs": {
+        "gifts": 5,
+        "zec": "0.0025"
+      },
+      "sameFingerprint": true,
+      "same": true
+    },
+    {
+      "cause": "A well for a village",
+      "height": 4784469,
+      "ours": {
+        "gifts": 6,
+        "zec": "0.003"
+      },
+      "theirs": {
+        "gifts": 6,
+        "zec": "0.003"
+      },
+      "sameFingerprint": true,
+      "same": true
+    },
+    {
+      "cause": "A well for a village",
+      "height": 4784502,
+      "ours": {
+        "gifts": 6,
+        "zec": "0.003"
+      },
+      "theirs": {
+        "gifts": 6,
+        "zec": "0.003"
+      },
+      "sameFingerprint": true,
+      "same": true
+    },
+    {
+      "cause": "A well for a village",
+      "height": 4784503,
+      "ours": {
+        "gifts": 7,
+        "zec": "0.0035"
+      },
+      "theirs": {
+        "gifts": 7,
+        "zec": "0.0035"
+      },
+      "sameFingerprint": true,
+      "same": true
+    },
+    {
+      "cause": "A well for a village",
+      "height": 4790705,
+      "ours": {
+        "gifts": 7,
+        "zec": "0.0035"
+      },
+      "theirs": {
+        "gifts": 7,
+        "zec": "0.0035"
+      },
+      "sameFingerprint": true,
+      "same": true
+    },
+    {
+      "cause": "A well for a village",
+      "height": 4790706,
+      "ours": {
+        "gifts": 8,
+        "zec": "0.004"
+      },
+      "theirs": {
+        "gifts": 8,
+        "zec": "0.004"
+      },
+      "sameFingerprint": true,
+      "same": true
+    },
+    {
+      "cause": "A well for a village",
+      "height": 4790712,
+      "ours": {
+        "gifts": 8,
+        "zec": "0.004"
+      },
+      "theirs": {
+        "gifts": 8,
+        "zec": "0.004"
+      },
+      "sameFingerprint": true,
+      "same": true
+    },
+    {
       "cause": "Food for street cats",
-      "height": 4784082,
+      "height": 4790712,
       "ours": {
         "gifts": 0,
         "zec": "0"

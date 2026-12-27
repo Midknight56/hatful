@@ -16,7 +16,7 @@ Hatful is that page. It is for people who raise money for a cause, and it joins 
 2. **A giver pays hidden ZEC** on Zcash, with NoirWallet through the Zcash Wallet Adapter, or with any Zcash wallet. The gift has no name on it.
 3. **Anyone counts.** The cause publishes a counting key. It adds up the gifts, and it cannot spend them.
 4. **Each counted gift unlocks the same amount of match.** The contract pays it to the cause. The rest goes back to the sponsor.
-5. **The giver can prove it.** A zero knowledge proof says "one of these gifts is mine", and a contract on BNB Chain gives a pass for it. Nobody learns which gift.
+5. **The giver can prove it.** A zero knowledge proof says "one of these gifts is mine", and a contract on BNB Chain gives a pass for it. The pass does not say which gift.
 
 ZEC stays native on Zcash. No bridge and no keeper holds anyone's coins.
 
@@ -32,7 +32,7 @@ ZEC stays native on Zcash. No bridge and no keeper holds anyone's coins.
 
 **ZEC adoption.** ZEC gets a use that it did not have: hidden gifts that a fundraiser can still count in public. That is what the round above needed. Check it: [`web/src/wallet.js`](web/src/wallet.js), [`counter/src/lib.rs`](counter/src/lib.rs).
 
-**BNB Chain value.** Hidden ZEC cannot be locked by a rule. BNB Chain can lock money and pay it by a rule that everyone can read. So sponsors bring their match to BNB Chain, in any BEP-20 token, the ZEC token on BNB Chain included. Each count and each pass is a BNB Chain transaction. The contract also checks a text signed by a Zcash wallet, so a cause gets its match with no BNB and no BNB wallet. Check it: [`contracts/lib/ZcashMessage.sol`](contracts/lib/ZcashMessage.sol), [`contracts/GiverPass.sol`](contracts/GiverPass.sol).
+**BNB Chain value.** Hidden ZEC cannot be locked by a rule. BNB Chain can lock money and pay it by a rule that everyone can read. So sponsors bring their match to BNB Chain, in any BEP-20 token, the ZEC token on BNB Chain included. Each count and each pass is a BNB Chain transaction. The contract also checks a text signed by a Zcash wallet, so a cause can move its payout to a new address and pay no BNB fee for it. On the live round one cause, Books for a school, has this switched on. Check it: [`contracts/lib/ZcashMessage.sol`](contracts/lib/ZcashMessage.sol), [`contracts/GiverPass.sol`](contracts/GiverPass.sol).
 
 **User experience.** A giver picks one of three sizes and approves in the wallet. The gift slip changes from "sent" to "in a Zcash block" to "counted on BNB Chain" by itself. Every screen is measured on six sizes, from 360 x 740 to 1920 x 1080. Check it: [`web/app.js`](web/app.js), [`e2e/run.mjs`](e2e/run.mjs).
 
@@ -40,11 +40,11 @@ ZEC stays native on Zcash. No bridge and no keeper holds anyone's coins.
 
 ### Nym, Network Privacy for Wallets, Apps and Agents
 
-**Network flow coverage (30%).** Seven flows go through the Nym mixnet: everything the keeper asks or sends (BNB Chain, Zcash, the public page), everything a visitor does on the page (questions to BNB Chain and Zcash, gifts, matches, passes), and the house wallet's link to Zcash. Two stay on the clearnet, each with its reason: loading the page, which is the same for everybody, and the tunnel's own two connections. Check it: [`docs/ROUTING-REPORT.md`](docs/ROUTING-REPORT.md), [`web/src/tunnel.js`](web/src/tunnel.js), [`server/mixnet.mjs`](server/mixnet.mjs).
+**Network flow coverage (30%).** Seven flows go through the Nym mixnet: everything the keeper asks or sends (BNB Chain, Zcash, the public page), every private question and every job of a visitor (questions to BNB Chain and Zcash, practice gifts, passes), and the house wallet's link to Zcash. Two stay on the clearnet, each with its reason: the page with its news and the public block list, which are the same for everybody, and the tunnel's own connections. A wallet uses its own network, and we cannot change that. Check it: [`docs/ROUTING-REPORT.md`](docs/ROUTING-REPORT.md), [`web/src/tunnel.js`](web/src/tunnel.js), [`server/mixnet.mjs`](server/mixnet.mjs).
 
 **Routing report (25%).** One command makes the whole report from the live page: the address that an echo service sees, a bypass check with a control that must be caught, and times for ten flows both ways. 8 of 8 checks pass. The report also found a side door that we did not know, and we shut it. Make it again: `node scripts/routing-report.mjs bscTestnet https://hatful.pages.dev`.
 
-**End to end functionality on BNB Chain (25%).** The keeper is an agent. It reads hidden gifts, posts counts with a bond, challenges wrong ones, makes them final and hands in passes, all on BNB Smart Chain Testnet and all through the mixnet. If one call ever goes around the mixnet, it stops. Check it: [`server/round.mjs`](server/round.mjs), [`e2e/public.mjs`](e2e/public.mjs).
+**End to end functionality on BNB Chain (25%).** The keeper is an agent. It reads hidden gifts, posts counts with a bond, challenges wrong ones, makes them final and hands in passes, all on BNB Smart Chain Testnet and all through the mixnet. If one call of the keeper goes around the mixnet, it stops counting and posting. Check it: [`server/round.mjs`](server/round.mjs), [`e2e/public.mjs`](e2e/public.mjs).
 
 **Use of the BNB stack (20%).** The match is a BEP-20 token. The giver's pass is a BEP-721 token that cannot move (ERC-5192). The keeper is agent 3450 in BNB Chain's public list of agents (ERC-8004), and the list names the wallet that posts the counts. BNB Chain's built in curve checks verify the zero knowledge proof and the Zcash signature. Check it: [`server/agent.mjs`](server/agent.mjs), [`scripts/recount.mjs`](scripts/recount.mjs).
 
@@ -91,7 +91,7 @@ Everything here is on public practice networks. `node scripts/check-proof.mjs` a
 | The keeper's entry in the public list of agents | [`0x3191fff577f4a4ea000ddbe131a5c576518d8b0b5ad75f09c889e07a5952fbcc`](https://testnet.bscscan.com/tx/0x3191fff577f4a4ea000ddbe131a5c576518d8b0b5ad75f09c889e07a5952fbcc) |
 | A payout moved by the signature of the real NoirWallet, on our first round of 21 Dec 2026 | [`0x67d9fee1a2190484f110e40c7c3dce1993e90ac8c302487bf028af2c8df07313`](https://testnet.bscscan.com/tx/0x67d9fee1a2190484f110e40c7c3dce1993e90ac8c302487bf028af2c8df07313) |
 
-**A second opinion.** Our counter is our own program. So we asked another one, written by other people: the Zcash wallet server `zecd`. It gave the same answer in 7 of 7 counts: [`docs/second-opinion.json`](docs/second-opinion.json).
+**A second opinion.** Our counter is our own program. So we asked another one, written by other people: the Zcash wallet server `zecd`. It gave the same answer in 21 of 21 counts: [`docs/second-opinion.json`](docs/second-opinion.json).
 
 ## Who can see what
 
@@ -129,7 +129,7 @@ Everything here is on public practice networks. `node scripts/check-proof.mjs` a
 
 ## The checks
 
-`npm test` runs 38 contract and keeper tests and 43 counting tests. `npm run e2e` runs 58 checks in a hidden browser: the page with invented gifts, the count of real recorded Zcash blocks with a server that lies, and the public page with its desk. `npm run test:counter` runs the 4 tests of the counter in Rust.
+`npm test` runs 38 contract and keeper tests and 43 counting tests. `npm run e2e` runs 58 checks in a hidden browser: the page with invented gifts, the count of real recorded Zcash blocks with a server that lies, and the public page with its desk. It needs a Chromium: it finds the one of Playwright, or set `CHROME_PATH`. `npm run test:counter` runs the 4 tests of the counter, and it needs Rust.
 
 ## Nine pictures
 
@@ -157,9 +157,9 @@ A giver picks one of three sizes, and NoirWallet asks once before it sends the h
 
 ![A giver picks one of three sizes, and NoirWallet asks once before it sends the hidden payment.](docs/pictures/06-give-from-the-wallet.jpg)
 
-Your own browser counts the round again. Beside it: a second program gives the same answer, 7 of 7 times.
+Your own browser counts the round again. Beside it: a second program gives the same answer, 21 of 21 times.
 
-![Your own browser counts the round again. Beside it: a second program gives the same answer, 7 of 7 times.](docs/pictures/07-counted-in-the-browser.jpg)
+![Your own browser counts the round again. Beside it: a second program gives the same answer, 21 of 21 times.](docs/pictures/07-counted-in-the-browser.jpg)
 
 A pass on BNB Chain proves that you gave. It does not say which of the gifts was yours.
 
