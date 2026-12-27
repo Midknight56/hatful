@@ -59,7 +59,7 @@ play(async (browser) => {
     await until('the payment number', async () => /Sent\. Payment number [0-9a-f]{64}/.test(await sheet.locator('#give-result').textContent()));
   });
   await check('the sheet follows the gift until it is counted', async () => {
-    await until('the word that it is counted', async () => (await sheet.locator('#give-result').textContent()).includes('Your gift is counted on BNB Chain.'), 40);
+    await until('the word that it is counted', async () => (await sheet.locator('#give-result').textContent()).includes('Your gift is counted on BNB Chain, and the match for it is paid'), 40);
   });
   await sheet.getByRole('button', { name: 'Close' }).click();
   await check('the gift is counted on BNB Chain, and the match is paid one for one', async () => {

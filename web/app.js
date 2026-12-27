@@ -533,8 +533,8 @@ function drawSent() {
   const g = c.seen.list.find((x) => x.txid === gone.txid);
   const pass = round.pass ? " Your giver's pass waits lower on the page." : '';
   $('#give-result').textContent = !g ? `Sent. Payment number ${gone.txid}. It is counted after the next Zcash block, in about a minute.`
-    : g.height > c.chain.lastHeight ? 'Your gift is in a Zcash block. The count goes to BNB Chain next.'
-      : `Your gift is counted on BNB Chain. The match for it is paid when nobody challenges the count for ${round.rules.challengeSeconds} seconds.${pass} You can close this box.`;
+    : g.height <= c.chain.lastHeight ? `Your gift is counted on BNB Chain, and the match for it is paid as far as the sponsor's money goes.${pass} You can close this box.`
+      : c.chain.post ? `Your gift is in a Zcash block. ${stateLine(c, Math.floor(Date.now() / 1000))}` : 'Your gift is in a Zcash block. The count goes to BNB Chain next.';
 }
 /** The house wallet's button: it follows the news, also while the sheet is open. */
 function drawHouse() {
