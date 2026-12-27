@@ -131,6 +131,44 @@ Everything here is on public practice networks. `node scripts/check-proof.mjs` a
 
 `npm test` runs 38 contract and keeper tests and 43 counting tests. `npm run e2e` runs 58 checks in a hidden browser: the page with invented gifts, the count of real recorded Zcash blocks with a server that lies, and the public page with its desk. `npm run test:counter` runs the 4 tests of the counter in Rust.
 
+## Nine pictures
+
+An ordinary gift on BNB Chain. Everyone can read which wallet gave it, when, and how much.
+
+![An ordinary gift on BNB Chain. Everyone can read which wallet gave it, when, and how much.](docs/pictures/01-open-gift.jpg)
+
+A gift through Hatful in a public Zcash explorer. It shows a payment, but no sender and no amount.
+
+![A gift through Hatful in a public Zcash explorer. It shows a payment, but no sender and no amount.](docs/pictures/02-hidden-gift.jpg)
+
+The first screen of Hatful. Gifts with an empty From line fall into the hat, and a locked match follows.
+
+![The first screen of Hatful. Gifts with an empty From line fall into the hat, and a locked match follows.](docs/pictures/03-hatful.jpg)
+
+The true story behind it: the 2026 round of the Tor Project, with its numbers and its sources.
+
+![The true story behind it: the 2026 round of the Tor Project, with its numbers and its sources.](docs/pictures/04-the-true-story.jpg)
+
+Three causes. A sponsor has locked a match for the well, and part of it is paid already.
+
+![Three causes. A sponsor has locked a match for the well, and part of it is paid already.](docs/pictures/05-sponsor-locks-a-match.jpg)
+
+A giver picks one of three sizes, and NoirWallet asks once before it sends the hidden payment.
+
+![A giver picks one of three sizes, and NoirWallet asks once before it sends the hidden payment.](docs/pictures/06-give-from-the-wallet.jpg)
+
+Your own browser counts the round again. Beside it: a second program gives the same answer, 7 of 7 times.
+
+![Your own browser counts the round again. Beside it: a second program gives the same answer, 7 of 7 times.](docs/pictures/07-counted-in-the-browser.jpg)
+
+A pass on BNB Chain proves that you gave. It does not say which of the gifts was yours.
+
+![A pass on BNB Chain proves that you gave. It does not say which of the gifts was yours.](docs/pictures/08-a-pass-with-no-name.jpg)
+
+Give in secret, count in public: hidden gifts on Zcash, counted and matched on BNB Chain.
+
+![Give in secret, count in public: hidden gifts on Zcash, counted and matched on BNB Chain.](docs/pictures/09-end-card.jpg)
+
 ## What is not there yet
 
 - It runs on practice networks. For real money the contracts need an audit, and the three counters must be people from outside.
