@@ -145,7 +145,11 @@ export class Book {
       try {
         this.take(body, opened);
       } catch (e) {
-        if (!/the chain changed/.test(e.message) || ++backs > 3) throw e;
+        if (!/the chain changed/.test(e.message) || ++backs > 3) {
+          // The counter may have taken in a part of the answer. It must not stay ahead of this book.
+          if (!e.nothingRead) this.goBack(BACK);
+          throw e;
+        }
         this.goBack(BACK);
         parts.length = 0;
         ahead = this.next;
@@ -161,7 +165,7 @@ export class Book {
   take(body, opened = null) {
     if (opened) this.counter.known(opened.found);
     const got = this.counter.scan(body);
-    if (!got.blocks || got.first !== this.next) throw new Error(`the light server did not send block ${this.next}`);
+    if (!got.blocks || got.first !== this.next) throw Object.assign(new Error(`the light server did not send block ${this.next}`), { nothingRead: !got.blocks });
     // A note can be found and spent inside one answer, so the new notes are added first.
     for (const { key, ...f } of got.found) this.notes.push({ ...f, cause: this.ids[key] });
     for (const p of got.spent) Object.assign(this.notes.find((n) => n.mark === p.mark), { spentAt: p.height, spentIn: p.txid });

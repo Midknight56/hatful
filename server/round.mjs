@@ -62,7 +62,8 @@ export class Round {
       this.problem = null;
     } catch (e) {
       this.problem = e.shortMessage || e.message;
-      this.log('pass failed:', this.problem);
+      const more = e.error?.message ?? e.info?.error?.message; // what the node of BNB Chain itself said
+      this.log('pass failed:', this.problem, ...(more ? [`(${more})`] : []));
     }
   }
 

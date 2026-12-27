@@ -129,7 +129,7 @@ Everything here is on public practice networks. `node scripts/check-proof.mjs` a
 
 ## The checks
 
-`npm test` runs 38 contract and keeper tests and 39 counting tests. `npm run e2e` runs 58 checks in a hidden browser: the page with invented gifts, the count of real recorded Zcash blocks with a server that lies, and the public page with its desk. `npm run test:counter` runs the 4 tests of the counter in Rust.
+`npm test` runs 38 contract and keeper tests and 43 counting tests. `npm run e2e` runs 58 checks in a hidden browser: the page with invented gifts, the count of real recorded Zcash blocks with a server that lies, and the public page with its desk. `npm run test:counter` runs the 4 tests of the counter in Rust.
 
 ## What is not there yet
 

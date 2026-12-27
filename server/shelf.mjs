@@ -1,7 +1,10 @@
 // Keeps the Zcash blocks that the keeper has read in one file, one after the other. So a visitor
 // who counts again gets them from here, and the keeper asks the light server for no block twice.
 // Each block stands as the light server sent it: 5 bytes that say how long it is, then the block.
+// A block is kept only when its own height is the next one. So a file with a hole, or with a block
+// twice, is cut at that place, and the rest is asked for again.
 import fs from 'node:fs';
+import { heightOf } from '../count/light-server.mjs';
 
 export class Shelf {
   constructor(file, from) {
@@ -16,7 +19,8 @@ export class Shelf {
     while (at + 5 <= bytes.length) {
       const end = at + 5 + bytes.readUInt32BE(at + 1);
       if (end > bytes.length) break;
-      if (!(bytes[at] & 0x80)) this.starts.push(this.starts.at(-1) + end - at);
+      if (heightOf(bytes.subarray(at + 5, end)) !== this.next) break;
+      this.starts.push(this.starts.at(-1) + end - at);
       at = end;
     }
   }
@@ -41,13 +45,25 @@ export class Shelf {
     const blocks = [];
     for (let at = 0; at + 5 <= bytes.length;) {
       const end = at + 5 + bytes.readUInt32BE(at + 1);
-      if (!(bytes[at] & 0x80)) blocks.push(bytes.subarray(at, end));
+      if (!(bytes[at] & 0x80)) {
+        if (heightOf(bytes.subarray(at + 5, end)) !== from + blocks.length) break;
+        blocks.push(bytes.subarray(at, end));
+      }
       at = end;
     }
     const all = Buffer.concat(blocks);
     fs.appendFileSync(this.file, all);
     this.index(all);
     return body;
+  }
+
+  /** Asks for the blocks that are missing before `height`. They can be missing after a cut. */
+  async fill(height, server, step = 1000) {
+    while (this.next < height) {
+      const from = this.next;
+      this.put(from, await server.blocks(from, Math.min(height - 1, from + step - 1)));
+      if (this.next === from) throw new Error(`the light server did not send block ${from}`);
+    }
   }
 
   /** Drops this block and all after it. */

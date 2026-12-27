@@ -14,7 +14,7 @@ import { loadRound, networkOf, roles, root, providerOf } from './config.mjs';
 import { Round } from './round.mjs';
 import { fakeZcash, realZcash } from './zcash-source.mjs';
 import { headersFor } from './headers.mjs';
-import { AGAIN, runAsChild } from './again.mjs';
+import { AGAIN, onlyOneIn, runAsChild } from './again.mjs';
 
 loadEnv();
 const net = process.argv[2] || 'local';
@@ -47,6 +47,7 @@ if (process.env.HATFUL_MIXNET === '1') {
   }, 30000);
 }
 const fetchOut = mixnet?.mixFetch ?? globalThis.fetch;
+await onlyOneIn(root(`data/${net}`));
 const provider = providerOf(cfg);
 const causes = chain.causes.map((c) => ({ id: c.id, ...zcashFile.causes.find((z) => z.wallet === c.wallet) }));
 const zcash = process.env.HATFUL_TEST_ZCASH === '1' ? fakeZcash({ causes, from: chain.openHeight })

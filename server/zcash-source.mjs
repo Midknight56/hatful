@@ -62,6 +62,7 @@ export async function realZcash({ network, from, causes, fetch, dataDir, depth =
         await book.readTo(tip);
         writeNote(stateFile, { who, from, ...book.save() });
       }
+      await shelf.fill(book.next, server);
       return book.next - 1;
     },
     count: (cause, height) => book.count(cause, height),

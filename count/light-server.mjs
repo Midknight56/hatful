@@ -38,6 +38,12 @@ function* parts(bytes) {
 
 export const fromHex = (hex) => Uint8Array.from(hex.match(/../g) ?? [], (h) => parseInt(h, 16));
 
+/** The height of one compact block, or null when the bytes are no block. */
+export function heightOf(block) {
+  try { for (const [id, value] of parts(block)) if (id === 2) return value; } catch { /* not a block */ }
+  return null;
+}
+
 /** One public light server. It sees which blocks are asked for, and nothing about the keys. */
 export class LightServer {
   constructor({ url, fetch: get = globalThis.fetch.bind(globalThis), timeoutMs = 60000 }) {

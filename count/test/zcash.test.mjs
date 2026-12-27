@@ -173,6 +173,44 @@ test('the shelf keeps blocks through a restart, and drops the ones that the chai
   fs.rmSync(path.dirname(file), { recursive: true });
 });
 
+test('the shelf cuts itself where a block stands twice or is missing', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hatful-'));
+  const file = path.join(dir, 'blocks.bin');
+  // Two keepers at once wrote this: blocks 0 to 29, then 28 and 29 again, then the rest.
+  fs.writeFileSync(file, Buffer.concat([...frames.slice(0, 30), ...frames.slice(28)]));
+  const shelf = new Shelf(file, real.from);
+  assert.equal(shelf.next, real.from + 30);
+  shelf.put(real.from + 30, new Uint8Array(Buffer.concat([...frames.slice(30, 35), ...frames.slice(36, 40)])));
+  assert.equal(shelf.next, real.from + 35);
+  shelf.put(real.from + 35, new Uint8Array(Buffer.concat(frames.slice(37, 40)))); // not what we asked for
+  assert.equal(shelf.next, real.from + 35);
+  assert.deepEqual(fs.readFileSync(file), Buffer.concat(frames.slice(0, 35)));
+  fs.rmSync(dir, { recursive: true });
+});
+
+test('the shelf gets its missing blocks back', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hatful-'));
+  const shelf = new Shelf(path.join(dir, 'blocks.bin'), real.from);
+  shelf.put(real.from, new Uint8Array(Buffer.concat(frames.slice(0, 10))));
+  await shelf.fill(real.from + 50, server(), 20);
+  assert.deepEqual(shelf.take(real.from, real.from + 49), Buffer.concat(frames.slice(0, 50)));
+  await assert.rejects(shelf.fill(real.from + 60, server(() => Buffer.alloc(0))), /did not send block/);
+  fs.rmSync(dir, { recursive: true });
+});
+
+test('after one wrong answer in the middle, the next try counts right', async () => {
+  let wrong = true;
+  const s = server((b, from, to) => {
+    if (!wrong || to < real.from + 30) return b;
+    wrong = false;
+    return Buffer.concat(frames.filter((_, i) => i !== 30 && i + real.from >= from && i + real.from <= to));
+  });
+  const b = await book({ server: s });
+  await assert.rejects(b.readTo(real.to), /some blocks are missing/);
+  await b.readTo(real.to);
+  for (const want of real.accepted) assert.equal(b.count(want.cause).root, want.giftsRoot);
+});
+
 test('both ways of counting agree when a cause pays itself: that is not a gift', () => {
   const T = 'ab'.repeat(32);
   const n = countAt([
