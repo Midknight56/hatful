@@ -1,5 +1,6 @@
 // One running round: the keeper, what happened on BNB Chain, and the jobs a visitor may ask for.
 // server/server.mjs offers it on this computer. server/relay.mjs offers it on the public page.
+import { whyOf } from './why.mjs';
 import { ethers } from 'ethers';
 import { Keeper } from './keeper.mjs';
 import { readNote, writeNote } from './notes.mjs';
@@ -61,9 +62,8 @@ export class Round {
       this.goodAt = Date.now();
       this.problem = null;
     } catch (e) {
-      this.problem = e.shortMessage || e.message;
-      const more = e.error?.message ?? e.info?.error?.message; // what the node of BNB Chain itself said
-      this.log('pass failed:', this.problem, ...(more ? [`(${more})`] : []));
+      this.problem = whyOf(e);
+      this.log('pass failed:', this.problem);
     }
   }
 
@@ -158,7 +158,9 @@ export class Round {
       return await (await make()).wait();
     } catch (e) {
       signer.reset();
-      throw no(400, 'BNB Chain refused it: ' + (e.reason || e.revert?.args?.[0] || e.shortMessage || e.message));
+      const why = whyOf(e);
+      this.log(`BNB Chain refused a transaction: ${why} (${e.code}, ${(e.payload ?? e.info?.payload)?.method ?? 'no call'})`);
+      throw no(400, 'BNB Chain refused it: ' + why);
     }
   }
 

@@ -58,6 +58,9 @@ play(async (browser) => {
     await sheet.getByRole('button', { name: 'Drop a practice gift' }).click();
     await until('the payment number', async () => /Sent\. Payment number [0-9a-f]{64}/.test(await sheet.locator('#give-result').textContent()));
   });
+  await check('the sheet follows the gift until it is counted', async () => {
+    await until('the word that it is counted', async () => (await sheet.locator('#give-result').textContent()).includes('Your gift is counted on BNB Chain.'), 40);
+  });
   await sheet.getByRole('button', { name: 'Close' }).click();
   await check('the gift is counted on BNB Chain, and the match is paid one for one', async () => {
     await until('the "counted on BNB Chain" mark', async () => (await card.locator('.chip.on').count()) === 1, 40);
@@ -77,6 +80,8 @@ play(async (browser) => {
     await row.getByRole('textbox').fill('0x1234');
     await row.getByRole('button', { name: "Get my giver's pass" }).click();
     sameText(await row.locator('.result').textContent(), 'That is not a BNB Chain address.');
+    await row.getByRole('button', { name: 'I have no address' }).click();
+    if (!ethers.isAddress(await row.getByRole('textbox').inputValue())) throw new Error('no address was made up');
     await row.getByRole('textbox').fill(holder);
     await row.getByRole('button', { name: "Get my giver's pass" }).click();
     await until('the pass', async () => (await row.textContent()).includes(`This address holds a giver's pass: ${holder}`), 60);

@@ -108,4 +108,12 @@ describe('the keeper: counts gifts and keeps the round honest', () => {
     expect(await token.balanceOf(cause1.address)).to.equal(ZEC / 2n);
     expect(keeper.state.causes[0].chain.gifts).to.equal(1);
   });
+
+  it("passes on BNB Chain's own words when ethers does not know the error", async () => {
+    const { whyOf } = await import('../server/why.mjs');
+    const odd = Object.assign(new Error('could not coalesce error (...)'), { code: 'UNKNOWN_ERROR', shortMessage: 'could not coalesce error', error: { code: -32000, message: 'the pool is full' } });
+    expect(whyOf(odd)).to.equal('the pool is full');
+    expect(whyOf({ code: 'CALL_EXCEPTION', reason: 'the round is over', shortMessage: 'x' })).to.equal('the round is over');
+    expect(whyOf(new Error('no way out'))).to.equal('no way out');
+  });
 });

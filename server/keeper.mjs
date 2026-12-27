@@ -5,6 +5,7 @@
 //   - sign as the counters when a challenge must be settled (in a practice round we hold their keys),
 //   - make a count final when the challenge time is over.
 // It holds no key that can spend a gift.
+import { whyOf } from './why.mjs';
 import { sameTally, tallyOf } from '../count/gifts.mjs';
 
 const COUNT_TYPES = { Count: [
@@ -55,7 +56,7 @@ export class Keeper {
       } catch (e) {
         // A send that failed has still moved the signer's own count of its transactions. Read it again from the chain.
         this.poster.reset?.();
-        this.log(`cause ${cause.id}: could not ${job.what}: ${e.shortMessage || e.message}`);
+        this.log(`cause ${cause.id}: could not ${job.what}: ${whyOf(e)}`);
       }
     }
     if (this.bondsFree) await this.takeBonds(board.bond, did);
@@ -76,7 +77,7 @@ export class Keeper {
       this.bondsFree = false;
     } catch (e) {
       this.poster.reset?.();
-      this.log(`could not take the bonds back: ${e.shortMessage || e.message}`);
+      this.log(`could not take the bonds back: ${whyOf(e)}`);
     }
   }
 

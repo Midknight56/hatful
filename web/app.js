@@ -250,7 +250,7 @@ const takeBackMatch = (c) => onCard(c, async (say) => {
 const EVENT_TEXT = {
   CauseAdded: (a) => `The organizer added the cause "${a.name}".`,
   MatchLocked: (a, n) => `A sponsor locked ${match(a.amount)} pZEC of match for ${n(a.causeId)}.`,
-  CountPosted: (a, n) => `A count was posted for ${n(a.causeId)}: ${plural(Number(a.tally.gifts), 'gift', 'gifts')}, ${zec(a.tally.heldZat)} ZEC, at Zcash block ${a.tally.height}.`,
+  CountPosted: (a, n, wrong) => `${wrong ? 'A wrong count' : 'A count'} was posted for ${n(a.causeId)}: ${plural(Number(a.tally.gifts), 'gift', 'gifts')}, ${zec(a.tally.heldZat)} ZEC, at Zcash block ${a.tally.height}.`,
   CountChallenged: () => 'A count was challenged.',
   CountFinal: (a, n) => `The count for ${n(a.causeId)} became final.`,
   CountRejected: () => 'The counters threw out a wrong count. Its poster lost the bond.',
@@ -270,8 +270,9 @@ function draw() {
   const nameOf = (id) => round.causes.find((c) => String(c.id) === String(id))?.name ?? `cause ${id}`;
   // When the counters throw a count out, their own count is accepted in the same transaction.
   const settled = new Set(round.events.filter((e) => e.name === 'CountRejected').map((e) => e.tx));
+  const wrong = new Set(round.events.filter((e) => e.name === 'CountRejected').map((e) => String(e.args.postId)));
   const say = (e) => (e.name === 'CountFinal' && settled.has(e.tx)
-    ? `The counters' own count for ${nameOf(e.args.causeId)} was used in its place.` : EVENT_TEXT[e.name](e.args, nameOf));
+    ? `The counters' own count for ${nameOf(e.args.causeId)} was used in its place.` : EVENT_TEXT[e.name](e.args, nameOf, wrong.has(String(e.args.postId))));
   const lines = round.events.filter((e) => EVENT_TEXT[e.name]).slice(0, 14).map((e) =>
     el('li', {}, el('span', { text: say(e) }), txLink(e.tx)));
   $('#events').replaceChildren(...(lines.length ? lines : [el('li', { class: 'empty', text: 'Nothing yet.' })]));
@@ -302,6 +303,7 @@ function draw() {
   $('#passes').hidden = !round.pass;
   drawFlows();
   drawPasses();
+  drawSent();
 }
 
 const seconds = (ms) => (ms < 950 ? `${(Math.max(ms, 50) / 1000).toFixed(1)} seconds` : plural(Math.round(ms / 1000), 'second', 'seconds'));
@@ -462,6 +464,9 @@ function passRow({ p, cause, state, crowd }) {
   return el('li', {}, head,
     el('span', { class: 'state', text: `Counted. Your proof hides you among ${plural(crowd, 'giver', 'givers')} of this cause.` }),
     el('label', {}, 'BNB Chain address that gets the pass. A fresh one is best.', input),
+    el('button', { class: 'linkish', type: 'button', text: 'I have no address: make one up for this try. Nobody holds its key.', onclick: () => {
+      input.value = '0x' + [...crypto.getRandomValues(new Uint8Array(20))].map((b) => b.toString(16).padStart(2, '0')).join('');
+    } }),
     el('div', { class: 'row' }, el('button', { class: 'btn felt', type: 'button', text: "Get my giver's pass", onclick: (e) => getPass(p, cause, input.value.trim(), e.currentTarget) })),
     el('p', { class: 'result', role: 'status', text: said ?? '' }), drop);
 }
@@ -507,6 +512,7 @@ let noirHere = false;
 setTimeout(() => import('./vendor/wallet.js').then((w) => w.hasWallet()).then((yes) => { noirHere = yes; }).catch(() => {}), 1200);
 function openGive(c) {
   giving = c;
+  gone = null;
   $('#give-name').textContent = c.name;
   $('#give-result').textContent = '';
   $('#give-result').className = 'result';
@@ -520,6 +526,16 @@ function openGive(c) {
   getReady('page', 'chain');
 }
 let sending = false;
+let gone = null; // the gift that left from this sheet. The sheet follows it until BNB Chain has counted it.
+function drawSent() {
+  if (!gone) return;
+  const c = round.causes.find((x) => x.id === gone.cause);
+  const g = c.seen.list.find((x) => x.txid === gone.txid);
+  const pass = round.pass ? " Your giver's pass waits lower on the page." : '';
+  $('#give-result').textContent = !g ? `Sent. Payment number ${gone.txid}. It is counted after the next Zcash block, in about a minute.`
+    : g.height > c.chain.lastHeight ? 'Your gift is in a Zcash block. The count goes to BNB Chain next.'
+      : `Your gift is counted on BNB Chain. The match for it is paid when nobody challenges the count for ${round.rules.challengeSeconds} seconds.${pass} You can close this box.`;
+}
 /** The house wallet's button: it follows the news, also while the sheet is open. */
 function drawHouse() {
   const house = $('#give-house');
@@ -537,7 +553,8 @@ $('#give-house').addEventListener('click', async () => {
   out.className = 'result';
   try {
     const a = await sendGift(giving, (note) => job('gift', { cause: giving.id, size: pickedSize(), note }, (text) => { out.textContent = text; }));
-    out.textContent = `Sent. Payment number ${a.txid}. It is counted after the next Zcash block, in about a minute.`;
+    gone = { cause: giving.id, txid: a.txid };
+    drawSent();
   } catch (err) {
     out.className = 'result bad';
     out.textContent = err.message;
@@ -556,7 +573,8 @@ $('#give-noir').addEventListener('click', async (e) => {
     const { payHidden } = await import('./vendor/wallet.js');
     out.textContent = 'Your wallet asks you to approve the gift.';
     const txid = await sendGift(giving, (note) => payHidden({ to: giving.address, amount: pickedSize(), note, network: round.zcash.network === 'main' ? 'mainnet' : 'testnet' }));
-    out.textContent = `Sent from your wallet. Payment number ${txid}. It is counted after the next Zcash block, in about a minute.`;
+    gone = { cause: giving.id, txid };
+    drawSent();
   } catch (err) {
     out.className = 'result bad';
     out.textContent = err.message || 'The wallet did not send the gift.';
